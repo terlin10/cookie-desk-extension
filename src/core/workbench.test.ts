@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createWorkbench, type AttributeTag, type WorkbenchState } from './workbench'
-import { FakeCookieStore, FixedClock, makeCookie } from './testing/fakes'
+import { FakeCookieStore, FakeSettingsStorage, FixedClock, makeCookie } from './testing/fakes'
 
 const NOW = Date.UTC(2026, 10, 28, 12, 0, 0)
 const MIN = 60_000
@@ -10,7 +10,7 @@ const PAGE = 'https://app.example.com/dashboard'
 
 function setup(cookies = [makeCookie({ name: 'a' })]) {
   const store = new FakeCookieStore(cookies)
-  const wb = createWorkbench({ cookieStore: store, clock: new FixedClock(NOW) })
+  const wb = createWorkbench({ cookieStore: store, clock: new FixedClock(NOW), storage: new FakeSettingsStorage() })
   return { store, wb }
 }
 

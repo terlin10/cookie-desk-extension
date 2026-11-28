@@ -17,6 +17,17 @@ export const zhTW = {
   'tag.sameSite': 'SameSite={value}',
   'tag.size': '{bytes} B',
   'tag.sizeHint': 'name 與 value 的大小',
+  'cookie.unsaved': '未儲存',
+  'cookie.valueLabel': '{name} 的 value',
+  'action.save': '儲存',
+  'action.discard': '捨棄',
+  'notice.saved': '已儲存 {name}',
+  'error.prefix': '寫入失敗：{reason}',
+  'error.emptyName': 'name 不可為空。',
+  'error.hostPrefix': '__Host- 前綴的 cookie 必須開啟 Secure、設為 HostOnly，且 Path 為 /。',
+  'error.securePrefix': '__Secure- 前綴的 cookie 必須開啟 Secure。',
+  'error.sameSiteNoneInsecure': 'SameSite=None 必須同時開啟 Secure。',
+  'error.partitionedInsecure': 'Partitioned 必須同時開啟 Secure。',
 } as const satisfies Record<string, Message>
 
 export type MessageKey = keyof typeof zhTW
@@ -37,4 +48,15 @@ export const en: Messages = {
   'tag.sameSite': 'SameSite={value}',
   'tag.size': '{bytes} B',
   'tag.sizeHint': 'Size of name and value',
+  'cookie.unsaved': 'Unsaved',
+  'cookie.valueLabel': 'Value of {name}',
+  'action.save': 'Save',
+  'action.discard': 'Discard',
+  'notice.saved': 'Saved {name}',
+  'error.prefix': 'Could not save: {reason}',
+  'error.emptyName': 'Name cannot be empty.',
+  'error.hostPrefix': 'Cookies with the __Host- prefix must be Secure, HostOnly, and have Path /.',
+  'error.securePrefix': 'Cookies with the __Secure- prefix must be Secure.',
+  'error.sameSiteNoneInsecure': 'SameSite=None requires Secure.',
+  'error.partitionedInsecure': 'Partitioned requires Secure.',
 }

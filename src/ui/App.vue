@@ -7,6 +7,7 @@ import { useI18n } from '../i18n'
 import { useWorkbench } from './use-workbench'
 import CookieRow from './components/CookieRow.vue'
 import EmptyState from './components/EmptyState.vue'
+import NoticeSnackbar from './components/NoticeSnackbar.vue'
 
 const { state } = useWorkbench()
 const { t, locale } = useI18n()
@@ -18,7 +19,7 @@ watchEffect(() => {
 </script>
 
 <template>
-  <div class="flex h-full flex-col">
+  <div class="relative flex h-full flex-col">
     <header v-if="state.status === 'ready'" class="flex items-center gap-2 border-b border-line px-3 py-2.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
       <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: state.cookies.length }) }}</span>
@@ -34,10 +35,12 @@ watchEffect(() => {
       <EmptyState v-else-if="state.status === 'ready' && state.cookies.length === 0" :title="t('empty.noCookies')">
         <IconCookie class="size-8" />
       </EmptyState>
-      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 py-2">
+      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-2 pb-16">
         <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
       </ul>
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
+
+    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" />
   </div>
 </template>

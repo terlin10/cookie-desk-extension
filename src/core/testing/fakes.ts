@@ -1,5 +1,5 @@
-import type { Cookie } from '../cookie'
-import type { Clock, CookieStore, PageCookieQuery } from '../ports'
+import { cookieIdentity, type Cookie } from '../cookie'
+import type { Clock, CookieStore, PageCookieQuery, SettingsStorage, StorageArea, WriteResult } from '../ports'
 
 export const DEFAULT_STORE_ID = '0'
 
@@ -35,7 +35,10 @@ function pathMatches(path: string, cookiePath: string): boolean {
 export class FakeCookieStore implements CookieStore {
   cookies: Cookie[]
   failNextGetAll: Error | null = null
+  /** 設定後，下一次寫入會被瀏覽器拒絕，並回傳這個原因。 */
+  rejectNextSet: string | null = null
   getAllCalls = 0
+  setCalls = 0
 
   constructor(cookies: Cookie[] = []) {
     this.cookies = cookies
@@ -59,6 +62,42 @@ export class FakeCookieStore implements CookieStore {
       )
       .map((c) => ({ ...c }))
   }
+
+  async set(cookie: Cookie): Promise<WriteResult> {
+    this.setCalls++
+    if (this.rejectNextSet) {
+      const reason = this.rejectNextSet
+      this.rejectNextSet = null
+      return { ok: false, reason }
+    }
+    const id = cookieIdentity(cookie)
+    const stored = { ...cookie }
+    const i = this.cookies.findIndex((c) => cookieIdentity(c) === id)
+    if (i >= 0) this.cookies[i] = stored
+    else this.cookies.push(stored)
+    return { ok: true, cookie: { ...stored } }
+  }
+
+  find(name: string): Cookie | undefined {
+    return this.cookies.find((c) => c.name === name)
+  }
+}
+
+class MemoryArea implements StorageArea {
+  data = new Map<string, string>()
+  async get<T>(key: string) {
+    const raw = this.data.get(key)
+    return raw === undefined ? undefined : (JSON.parse(raw) as T)
+  }
+  async set(key: string, value: unknown) {
+    this.data.set(key, JSON.stringify(value))
+  }
+}
+
+/** 記憶體版 SettingsStorage；同一個實例跨工作台共用，可模擬重新開啟 popup。 */
+export class FakeSettingsStorage implements SettingsStorage {
+  session = new MemoryArea()
+  sync = new MemoryArea()
 }
 
 export class FixedClock implements Clock {
