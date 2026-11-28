@@ -26,9 +26,11 @@ function resize() {
 watch([() => props.modelValue, focused], () => nextTick(resize), { immediate: true })
 
 function onInput(e: Event) {
-  // cookie value 不能有換行
-  const value = (e.target as HTMLTextAreaElement).value.replace(/[\r\n]+/g, '')
-  emit('update:modelValue', value)
+  emit('update:modelValue', (e.target as HTMLTextAreaElement).value)
+  // 核心可能正規化輸入（例如移除換行）；結果和原值相同時 Vue 不會更新 DOM，這裡手動同步
+  nextTick(() => {
+    if (el.value && el.value.value !== props.modelValue) el.value.value = props.modelValue
+  })
 }
 
 function onEnter(e: KeyboardEvent) {

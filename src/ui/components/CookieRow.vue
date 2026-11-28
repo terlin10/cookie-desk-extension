@@ -13,7 +13,7 @@ const { workbench } = useWorkbench()
 const { t } = useI18n()
 
 const value = computed({
-  get: () => props.view.draft.value,
+  get: () => props.view.withPendingEdit.value,
   set: (v: string) => void workbench.edit(props.view.identity, { value: v }),
 })
 
@@ -23,16 +23,16 @@ const discard = () => workbench.discard(props.view.identity)
 const errorText = computed(() => {
   const error = props.view.error
   if (!error) return null
-  const reason = error.kind === 'rejected' ? error.reason : t(`error.${error.rule}`)
+  const reason = error.kind === 'validation' ? t(`error.${error.rule}`) : (error.reason ?? t('error.rejectedUnknown'))
   return t('error.prefix', { reason })
 })
 </script>
 
 <template>
-  <li class="rounded-card border px-3 py-2" :class="view.dirty ? 'border-accent/60' : 'border-line'">
+  <li class="rounded-card border px-3 py-2" :class="view.hasPendingEdit ? 'border-accent/60' : 'border-line'">
     <div class="flex min-h-7 items-center gap-2">
       <p class="min-w-0 flex-1 truncate font-semibold" :title="view.cookie.name">{{ view.cookie.name }}</p>
-      <template v-if="view.dirty">
+      <template v-if="view.hasPendingEdit">
         <span class="shrink-0 text-[11px] text-accent-fg">● {{ t('cookie.unsaved') }}</span>
         <button
           type="button"
@@ -43,7 +43,7 @@ const errorText = computed(() => {
         </button>
         <button
           type="button"
-          class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2 text-[12px] text-white hover:bg-accent-hover"
+          class="inline-flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2 text-[12px] text-on-accent hover:bg-accent-hover"
           @click="save"
         >
           <IconCheck class="size-3.5" />{{ t('action.save') }}

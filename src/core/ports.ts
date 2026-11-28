@@ -6,7 +6,8 @@ export interface PageCookieQuery {
   storeId?: string
 }
 
-export type WriteResult = { ok: true; cookie: Cookie } | { ok: false; reason: string }
+/** reason 為 null 表示瀏覽器拒絕但沒有說明原因。 */
+export type WriteResult = { ok: true; cookie: Cookie } | { ok: false; reason: string | null }
 
 /**
  * 瀏覽器介面層：核心只透過這裡接觸 `chrome.cookies`。

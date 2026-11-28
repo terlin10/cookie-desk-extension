@@ -21,7 +21,7 @@ function cookieUrl(c: Cookie): string {
   return `http${c.secure ? 's' : ''}://${c.domain.replace(/^\./, '')}${c.path}`
 }
 
-export function toChromeSetDetails(c: Cookie): Browser.cookies.SetDetails {
+function toChromeSetDetails(c: Cookie): Browser.cookies.SetDetails {
   return {
     url: cookieUrl(c),
     name: c.name,
@@ -65,7 +65,7 @@ export const chromeCookieStore: CookieStore = {
     try {
       const saved = await browser.cookies.set(toChromeSetDetails(cookie))
       if (saved) return { ok: true, cookie: fromChromeCookie(saved) }
-      return { ok: false, reason: browser.runtime.lastError?.message ?? 'Chrome rejected the cookie' }
+      return { ok: false, reason: browser.runtime.lastError?.message ?? null }
     } catch (e) {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) }
     }

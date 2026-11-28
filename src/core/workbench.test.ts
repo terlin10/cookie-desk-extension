@@ -1,24 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { createWorkbench, type AttributeTag, type WorkbenchState } from './workbench'
-import { FakeCookieStore, FakeSettingsStorage, FixedClock, makeCookie } from './testing/fakes'
+import type { AttributeTag } from './workbench'
+import { makeCookie } from './testing/fakes'
+import { NOW, PAGE, ready, setup } from './testing/harness'
 
-const NOW = Date.UTC(2026, 10, 28, 12, 0, 0)
 const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
-const PAGE = 'https://app.example.com/dashboard'
-
-function setup(cookies = [makeCookie({ name: 'a' })]) {
-  const store = new FakeCookieStore(cookies)
-  const wb = createWorkbench({ cookieStore: store, clock: new FixedClock(NOW), storage: new FakeSettingsStorage() })
-  return { store, wb }
-}
-
-function ready(state: WorkbenchState) {
-  if (state.status !== 'ready') throw new Error(`預期 ready，實際是 ${state.status}`)
-  return state
-}
-
 const tagKinds = (tags: AttributeTag[]) => tags.map((t) => t.kind)
 
 describe('Cookie 工作台：唯讀清單', () => {
