@@ -55,6 +55,8 @@ export type WorkbenchState =
       host: string
       cookies: CookieView[]
       notice: Notice | null
+      /** 瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
+      savedCount: number
       /** 目前網站可以復原的上一個操作 */
       undo: UndoLabel | null
       /** snackbar 沒有顯示、但還可以復原時，頂部顯示「上一個操作」橫幅 */
@@ -152,6 +154,12 @@ function normalizePatch(patch: CookiePatch): CookiePatch {
 /** 寫入後瀏覽器會存成的 Cookie 身分（非 HostOnly 的 domain 會補上前導點）。 */
 const predictedIdentity = (c: Cookie) => cookieIdentity({ ...c, domain: storedDomain(c) })
 
+/** 只保留可以修改的欄位（新 cookie 轉成未儲存修改時，去掉 storeId 等不可修改的欄位）。 */
+function editableFields(c: CookiePatch | Cookie): CookiePatch {
+  const { storeId: _s, partitionKey: _k, partitioned: _p, ...rest } = c as Cookie
+  return rest
+}
+
 const applyPatch = (cookie: Cookie, patch: CookiePatch | undefined): Cookie => (patch ? { ...cookie, ...patch } : cookie)
 
 /** 還沒儲存的新 cookie 在清單上的 identity。 */
@@ -216,7 +224,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
     if (newCookie) views.unshift(toView(newCookie, true))
     const undo = currentUndo()
-    set({ status: 'ready', host, cookies: views, notice, undo: undo?.label ?? null, showUndoBanner: !!undo && !notice })
+    set({ status: 'ready', host, cookies: views, savedCount: cookies.length, notice, undo: undo?.label ?? null, showUndoBanner: !!undo && !notice })
   }
 
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
@@ -241,44 +249,6 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     storage.session
       .set(NEW_COOKIE_KEY, newCookie ? { host, cookie: newCookie } : null)
       .catch((e: unknown) => console.warn('無法保存新 cookie', e))
-
-  /** 新 cookie 的儲存：沒有原本的 cookie 可以覆蓋，復原時刪除它（或寫回被它覆蓋的那筆）。 */
-  const saveNewCookie = async (draft: Cookie) => {
-    const rule = validateCookie(draft, null)
-    if (rule) {
-      errors.set(NEW_COOKIE_ID, { kind: 'validation', rule })
-      return render()
-    }
-    busy.add(NEW_COOKIE_ID)
-    try {
-      const predicted = predictedIdentity(draft)
-      const overwritten = find(predicted)
-      const previousUndo = undoRecord
-      await recordUndo({
-        host,
-        label: { kind: 'add', name: draft.name },
-        before: overwritten ? [overwritten] : [],
-        created: overwritten ? [] : [{ ...draft, domain: storedDomain(draft) }],
-      })
-      const result = await cookieStore.set(draft)
-      if (!result.ok) {
-        await recordUndo(previousUndo)
-        errors.set(NEW_COOKIE_ID, { kind: 'rejected', reason: result.reason })
-        return render()
-      }
-      const savedIdentity = cookieIdentity(result.cookie)
-      cookies = [...cookies.filter((c) => cookieIdentity(c) !== savedIdentity), result.cookie]
-      pending.delete(savedIdentity)
-      errors.delete(savedIdentity)
-      errors.delete(NEW_COOKIE_ID)
-      newCookie = null
-      notice = { id: ++noticeSeq, kind: 'added', name: result.cookie.name, undoable: true }
-      render()
-      await Promise.all([persistNewCookie(), persistPending()])
-    } finally {
-      busy.delete(NEW_COOKIE_ID)
-    }
-  }
 
   /** 未儲存修改存在 session 區，popup 意外關閉後重新開啟還在；寫入失敗時記憶體中的修改仍有效。 */
   const persistPending = () =>
@@ -339,14 +309,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       await persistPending()
     },
     async save(identity) {
-      if (identity === NEW_COOKIE_ID) {
-        if (newCookie && !busy.has(NEW_COOKIE_ID)) await saveNewCookie(newCookie)
-        return
-      }
-      const base = find(identity)
+      const isNew = identity === NEW_COOKIE_ID
+      // 新 cookie 沒有原本的 cookie；既有 cookie 以未儲存修改套在原本的值上
+      const base = isNew ? null : (find(identity) ?? null)
       const patch = pending.get(identity)
-      if (!base || !patch || busy.has(identity)) return
-      const submitted = applyPatch(base, patch)
+      const submitted = isNew ? newCookie : base && patch ? applyPatch(base, patch) : null
+      if (!submitted || busy.has(identity)) return
       const rule = validateCookie(submitted, base)
       if (rule) {
         errors.set(identity, { kind: 'validation', rule })
@@ -358,11 +326,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         const predicted = predictedIdentity(submitted)
         const overwritten = predicted === identity ? undefined : find(predicted)
         const previousUndo = undoRecord
-        const undoFor = (created: Cookie | null): UndoRecord => ({
+        const undoFor = (created: Cookie): UndoRecord => ({
           host,
-          label: { kind: 'edit', name: base.name },
-          before: overwritten ? [base, overwritten] : [base],
-          created: created && cookieIdentity(created) !== identity && !find(cookieIdentity(created)) ? [created] : [],
+          label: { kind: isNew ? 'add' : 'edit', name: base?.name ?? submitted.name },
+          before: [base, overwritten].filter((c): c is Cookie => !!c),
+          created: cookieIdentity(created) !== identity && !find(cookieIdentity(created)) ? [created] : [],
         })
         await recordUndo(undoFor({ ...submitted, domain: storedDomain(submitted) }))
 
@@ -375,24 +343,26 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         const savedIdentity = cookieIdentity(result.cookie)
         if (savedIdentity !== predicted) await recordUndo(undoFor(result.cookie))
         // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
-        const removed = savedIdentity === identity ? { ok: true as const } : await cookieStore.remove(base)
+        const removed = !base || savedIdentity === identity ? { ok: true as const } : await cookieStore.remove(base)
         // 清單：原本那筆換成新的（舊的刪除失敗則兩筆並存）；被新 cookie 覆蓋的另一筆移除
         cookies = cookies.flatMap((c) => {
           const id = cookieIdentity(c)
           if (id === identity) return removed.ok ? [result.cookie] : [c, result.cookie]
           return id === savedIdentity ? [] : [c]
         })
+        if (isNew) cookies.push(result.cookie)
         // 寫入期間若又有新修改，以剛存下的值為基準，移到新的 Cookie 身分上保留
-        const latest = pending.get(identity)
+        const latest: CookiePatch | undefined = isNew ? (newCookie ?? undefined) : pending.get(identity)
+        if (isNew) newCookie = null
         pending.delete(identity)
         pending.delete(savedIdentity)
         errors.delete(savedIdentity)
-        if (latest) setPending(savedIdentity, result.cookie, latest)
+        if (latest) setPending(savedIdentity, result.cookie, editableFields(latest))
         if (removed.ok) errors.delete(identity)
         else errors.set(identity, { kind: 'rejected', reason: removed.reason })
-        notice = { id: ++noticeSeq, kind: 'saved', name: result.cookie.name, undoable: true }
+        notice = { id: ++noticeSeq, kind: isNew ? 'added' : 'saved', name: result.cookie.name, undoable: true }
         render()
-        await persistPending()
+        await Promise.all([persistPending(), persistNewCookie()])
       } finally {
         busy.delete(identity)
       }

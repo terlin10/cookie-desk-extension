@@ -36,12 +36,12 @@ describe('Cookie 工作台：新增 cookie', () => {
     await wb.load({ url: PAGE })
 
     await wb.addCookie()
-    await wb.edit(NEW_COOKIE_ID, { name: 'draft' })
+    await wb.edit(NEW_COOKIE_ID, { name: 'first' })
     await wb.addCookie()
 
     const views = ready(wb.getState()).cookies
     expect(views.filter((v) => v.isNew)).toHaveLength(1)
-    expect(views[0]?.withPendingEdit.name).toBe('draft')
+    expect(views[0]?.withPendingEdit.name).toBe('first')
   })
 
   it('儲存後瀏覽器裡有這筆 cookie，清單上變成一般的 cookie，並可以復原', async () => {
@@ -119,14 +119,14 @@ describe('Cookie 工作台：新增 cookie', () => {
     const first = setup([], storage)
     await first.wb.load({ url: PAGE })
     await first.wb.addCookie()
-    await first.wb.edit(NEW_COOKIE_ID, { name: 'draft', value: 'x' })
+    await first.wb.edit(NEW_COOKIE_ID, { name: 'unsaved', value: 'x' })
 
     const reopened = setup([], storage)
     await reopened.wb.load({ url: PAGE })
 
-    const [draft] = ready(reopened.wb.getState()).cookies
-    expect(draft?.isNew).toBe(true)
-    expect(draft?.withPendingEdit).toMatchObject({ name: 'draft', value: 'x' })
+    const [restored] = ready(reopened.wb.getState()).cookies
+    expect(restored?.isNew).toBe(true)
+    expect(restored?.withPendingEdit).toMatchObject({ name: 'unsaved', value: 'x' })
   })
 
   it('換到別的網站時，不顯示上一個網站還沒儲存的新 cookie', async () => {
@@ -139,5 +139,29 @@ describe('Cookie 工作台：新增 cookie', () => {
     await elsewhere.wb.load({ url: 'https://other.example.org/' })
 
     expect(ready(elsewhere.wb.getState()).cookies).toEqual([])
+  })
+
+  it('儲存新 cookie 的寫入期間繼續編輯，新的修改會保留成這筆 cookie 的未儲存修改', async () => {
+    const { wb, store, view } = setup([])
+    await wb.load({ url: PAGE })
+    await wb.addCookie()
+    await wb.edit(NEW_COOKIE_ID, { name: 'theme', value: 'dark' })
+
+    const saving = wb.save(NEW_COOKIE_ID)
+    await wb.edit(NEW_COOKIE_ID, { value: 'dim' })
+    await saving
+
+    expect(store.find('theme')?.value).toBe('dark')
+    expect(view('theme').hasPendingEdit).toBe(true)
+    expect(view('theme').withPendingEdit.value).toBe('dim')
+  })
+
+  it('標題列的筆數不計入未儲存的新 cookie', async () => {
+    const { wb } = setup([makeCookie({ name: 'a' })])
+    await wb.load({ url: PAGE })
+
+    await wb.addCookie()
+
+    expect(ready(wb.getState()).savedCount).toBe(1)
   })
 })

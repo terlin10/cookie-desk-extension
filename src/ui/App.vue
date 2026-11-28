@@ -15,10 +15,7 @@ import { useOperationLabels } from './labels'
 const { state, workbench } = useWorkbench()
 const { t, locale } = useI18n()
 const { undoLabel } = useOperationLabels()
-/** 已存在瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
-const savedCount = computed(() =>
-  state.value.status === 'ready' ? state.value.cookies.filter((v) => !v.isNew).length : 0,
-)
+const savedCount = computed(() => (state.value.status === 'ready' ? state.value.savedCount : 0))
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
@@ -56,7 +53,8 @@ watchEffect(() => {
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
 
-    <footer v-if="state.status === 'ready'" class="flex h-12 shrink-0 items-center gap-2 border-t border-line px-3">
+    <footer v-if="state.status === 'ready'" class="relative flex h-12 shrink-0 items-center gap-2 border-t border-line px-3">
+      <NoticeSnackbar :notice="state.notice" />
       <button
         type="button"
         class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-medium text-on-accent hover:bg-accent-hover"
@@ -66,6 +64,5 @@ watchEffect(() => {
       </button>
     </footer>
 
-    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" />
   </div>
 </template>

@@ -74,7 +74,6 @@ const errorText = computed(() => {
         </button>
       </template>
       <button
-        v-if="!view.isNew"
         type="button"
         :title="t('action.delete')"
         :aria-label="t('action.delete')"
