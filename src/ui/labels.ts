@@ -6,9 +6,7 @@ export function useOperationLabels() {
   const { t } = useI18n()
 
   const undoLabel = (label: UndoLabel) =>
-    label.kind === 'deleteAll'
-      ? t('undo.deleteAll', { count: label.count })
-      : t(`undo.${label.kind}`, { name: label.name })
+    'count' in label ? t(`undo.${label.kind}`, { count: label.count }) : t(`undo.${label.kind}`, { name: label.name })
 
   const noticeText = (notice: Notice) => {
     switch (notice.kind) {
@@ -22,6 +20,10 @@ export function useOperationLabels() {
         return notice.failed
           ? t('notice.deletedAllPartial', { count: notice.deleted, failed: notice.failed })
           : t('notice.deletedAll', { count: notice.deleted })
+      case 'replaced':
+        return notice.failed
+          ? t('notice.replacedPartial', { count: notice.replaced, failed: notice.failed })
+          : t('notice.replaced', { count: notice.replaced })
       case 'undone':
         return t('notice.undone', { label: undoLabel(notice.label) })
       case 'undoFailed':

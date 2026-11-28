@@ -10,10 +10,11 @@ import { useWorkbench } from '../use-workbench'
 import AttributeEditor from './AttributeEditor.vue'
 import AttributeTag from './AttributeTag.vue'
 import MatchHighlight from './MatchHighlight.vue'
+import ReplacePreview from './ReplacePreview.vue'
 import { submitOnEnter } from '../keyboard'
 import ValueEditor from './ValueEditor.vue'
 
-const props = defineProps<{ view: CookieView }>()
+const props = defineProps<{ view: CookieView; replaceValue: string }>()
 const { workbench } = useWorkbench()
 const { t } = useI18n()
 
@@ -47,6 +48,15 @@ const errorText = computed(() => {
   <li class="rounded-card border px-3 py-2" :class="view.hasPendingEdit ? 'border-accent/60' : 'border-line'">
     <div class="flex min-h-7 items-center gap-2">
       <input
+        v-if="view.replace"
+        type="checkbox"
+        :checked="view.replace.included"
+        :title="t('replace.include')"
+        :aria-label="t('replace.include')"
+        class="size-4 shrink-0 accent-accent"
+        @change="workbench.setReplaceExcluded(view.identity, !($event.target as HTMLInputElement).checked)"
+      />
+      <input
         ref="nameInput"
         :value="view.withPendingEdit.name"
         :placeholder="t('cookie.namePlaceholder')"
@@ -57,6 +67,11 @@ const errorText = computed(() => {
         @input="edit({ name: ($event.target as HTMLInputElement).value })"
         @keydown.enter="onNameEnter"
       />
+      <span
+        v-if="view.replaced"
+        class="shrink-0 rounded px-1.5 text-[11px] leading-5 text-accent-fg bg-accent-soft"
+        >{{ t('replace.replaced') }}</span
+      >
       <template v-if="view.hasPendingEdit">
         <span class="shrink-0 text-[11px] text-accent-fg">● {{ t('cookie.unsaved') }}</span>
         <button
@@ -91,8 +106,13 @@ const errorText = computed(() => {
       class="mt-0.5"
       @submit="save"
     />
+    <ReplacePreview
+      v-if="view.replace?.included && view.replace.willChange && replaceValue"
+      :from="view.cookie.value"
+      :to="replaceValue"
+    />
     <MatchHighlight
-      v-if="view.valueMatches.length"
+      v-else-if="view.valueMatches.length"
       :text="view.withPendingEdit.value"
       :ranges="view.valueMatches"
       class="mt-0.5"

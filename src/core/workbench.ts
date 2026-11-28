@@ -33,6 +33,10 @@ export interface CookieView {
   replacesCookie: boolean
   /** 搜尋比對到的 value 片段（只在比對 value 時有值） */
   valueMatches: MatchRange[]
+  /** 搜尋取代的預覽：有取代值且這筆是候選時才有值；included 為是否勾選，willChange 為 value 是否會改變 */
+  replace: { included: boolean; willChange: boolean } | null
+  /** 這筆在最近一次搜尋取代中被取代過（固定結果期間） */
+  replaced: boolean
   /** 還沒儲存過的新 cookie（identity 為 NEW_COOKIE_ID） */
   isNew: boolean
   /** 預計寫入後的 Cookie 身分和清單上另一筆相同：儲存時會覆蓋那一筆 */
@@ -63,6 +67,8 @@ export type WorkbenchState =
       /** 符合搜尋條件的 cookie 數量（不含還沒儲存的新 cookie） */
       matchedCount: number
       search: SearchCriteria
+      /** 搜尋取代的狀態 */
+      replace: ReplaceSummary
       /** 「刪除全部」會作用的對象 */
       deleteAll: DeleteAllSummary
       /** 正在依搜尋條件篩選（有搜尋字串且 regex 有效） */
@@ -89,8 +95,27 @@ export interface DeleteAllSummary {
   inProgress: boolean
 }
 
+/** 搜尋取代的摘要；targets 為這次會改動的 cookie 名稱 */
+export interface ReplaceSummary {
+  /** 搜尋條件有效時才能取代（regex 寫錯時清單不篩選，不能拿來取代全部） */
+  available: boolean
+  value: string
+  targets: string[]
+  inProgress: boolean
+}
+
+/** 取代後固定顯示的結果：搜尋條件組合不變時，清單維持取代前的那一批 */
+interface FrozenResults {
+  host: string
+  searchKey: string
+  shown: string[]
+  replaced: string[]
+}
+
 /** 可以復原的上一個操作。 */
-export type UndoLabel = { kind: 'add' | 'edit' | 'delete'; name: string } | { kind: 'deleteAll'; count: number }
+export type UndoLabel =
+  | { kind: 'add' | 'edit' | 'delete'; name: string }
+  | { kind: 'deleteAll' | 'replace'; count: number }
 
 /** 復原所需的資訊：操作前受影響 cookie 的狀態，以及操作新建立的 cookie。 */
 interface UndoRecord {
@@ -105,6 +130,7 @@ interface UndoRecord {
 export type Notice =
   | { id: number; kind: 'added' | 'saved' | 'deleted'; name: string; undoable: boolean }
   | { id: number; kind: 'deletedAll'; deleted: number; failed: number; undoable: boolean }
+  | { id: number; kind: 'replaced'; replaced: number; failed: number; undoable: boolean }
   | { id: number; kind: 'undone'; label: UndoLabel; undoable: false }
   | { id: number; kind: 'undoFailed'; label: UndoLabel; failed: number; total: number; undoable: false }
 
@@ -124,6 +150,12 @@ export interface Workbench {
   remove(identity: string): Promise<void>
   /** 更新搜尋條件；只傳要改的欄位。 */
   setSearch(criteria: Partial<SearchCriteria>): void
+  /** 設定取代值（換行會被移除）。 */
+  setReplaceValue(value: string): void
+  /** 把這筆 cookie 排除在這次取代之外，或重新納入；搜尋條件改變後重設。 */
+  setReplaceExcluded(identity: string, excluded: boolean): void
+  /** 把所有取代目標的 value 整個換成取代值，逐筆寫入。 */
+  replaceAll(): Promise<void>
   /** 在清單頂部加入一筆套用預設值的新 cookie；同一時間最多一筆。 */
   addCookie(): Promise<void>
   /** 刪除目前顯示的所有 cookie（有搜尋條件時只刪除符合的）；逐筆執行，一筆失敗不影響其他筆。 */
@@ -199,6 +231,12 @@ export const NEW_COOKIE_ID = 'new'
 const PENDING_KEY = 'pendingEdits'
 const UNDO_KEY = 'undo'
 const NEW_COOKIE_KEY = 'newCookie'
+const FROZEN_KEY = 'frozenResults'
+const SEARCH_KEY = 'search'
+
+/** 搜尋條件組合（字串、各開關、範圍）；改變時排除清單與固定結果都會重設 */
+const searchKeyOf = (criteria: SearchCriteria) =>
+  JSON.stringify([criteria.query, criteria.caseSensitive, criteria.regex, criteria.includeValue, criteria.includeDomain, 'page'])
 /** Chrome 一般視窗的 cookie store */
 const DEFAULT_STORE_ID = '0'
 const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
@@ -223,6 +261,10 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   let notice: Notice | null = null
   let search: SearchCriteria = EMPTY_SEARCH
   let removingAll = false
+  let replaceValue = ''
+  const excluded = new Set<string>()
+  let replacing = false
+  let frozen: FrozenResults | null = null
   let noticeSeq = 0
 
   const set = (next: WorkbenchState) => {
@@ -248,17 +290,26 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         hasPendingEdit: isNew || !!patch,
         isNew,
         valueMatches: [],
+        replace: null,
+        replaced: false,
         replacesCookie: !isNew && changesIdentity,
         overwritesExisting: changesIdentity && identities.has(predicted),
         error: errors.get(identity) ?? null,
         tags: tagsOf(withPendingEdit, now),
       }
     }
-    const views = cookies
+    const fixed = activeFrozen()
+    const candidates = new Set(replaceCandidates(compiled).map(cookieIdentity))
+    const views = shownCookies(compiled)
       .map((cookie) => toView(cookie, false))
-      // 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合就顯示，編輯中的 cookie 不會因為改了內容而消失
-      .filter((view) => isShown(compiled, view.cookie))
-      .map((view) => ({ ...view, valueMatches: valueMatchRanges(compiled, view.withPendingEdit.value) }))
+      .map((view) => ({
+        ...view,
+        valueMatches: valueMatchRanges(compiled, view.withPendingEdit.value),
+        replace: candidates.has(view.identity)
+          ? { included: !excluded.has(view.identity), willChange: view.cookie.value !== replaceValue }
+          : null,
+        replaced: !!fixed?.replaced.includes(view.identity),
+      }))
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
     const undo = currentUndo()
     const matchedCount = views.length
@@ -271,6 +322,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       matchedCount,
       search,
       filtering: compiled.kind === 'pattern',
+      replace: {
+        available: compiled.kind === 'pattern',
+        value: replaceValue,
+        targets: replaceTargets(compiled).map((c) => c.name),
+        inProgress: replacing,
+      },
       deleteAll: (() => {
         const targets = deleteAllTargets(compiled)
         return {
@@ -290,12 +347,32 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   }
 
   /** 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合搜尋條件就顯示 */
-  const isShown = (compiled: CompiledSearch, cookie: Cookie) =>
+  const matchesSearch = (compiled: CompiledSearch, cookie: Cookie) =>
     matchesCookie(compiled, cookie) || matchesCookie(compiled, applyPatch(cookie, pending.get(cookieIdentity(cookie))))
+
+  const activeFrozen = () => (frozen?.host === host && frozen.searchKey === searchKeyOf(search) ? frozen : null)
+
+  /** 目前顯示的 cookie（不含新 cookie）：取代後固定結果期間顯示那一批，否則依搜尋條件篩選 */
+  const shownCookies = (compiled: CompiledSearch) => {
+    const fixed = activeFrozen()
+    if (fixed) return cookies.filter((c) => fixed.shown.includes(cookieIdentity(c)))
+    return cookies.filter((c) => matchesSearch(compiled, c))
+  }
 
   /** 「刪除全部」的對象：目前顯示的 cookie，排除正在儲存或刪除中的 */
   const deleteAllTargets = (compiled: CompiledSearch) =>
-    cookies.filter((c) => isShown(compiled, c) && !busy.has(cookieIdentity(c)))
+    shownCookies(compiled).filter((c) => !busy.has(cookieIdentity(c)))
+
+  /** 搜尋取代的候選：搜尋條件有效時顯示的 cookie，排除正在儲存或刪除中的 */
+  const replaceCandidates = (compiled: CompiledSearch) =>
+    compiled.kind === 'pattern' && replaceValue !== '' ? deleteAllTargets(compiled) : []
+
+  /** 搜尋取代的目標：候選 − 被排除的 − value 本來就等於取代值的 */
+  const replaceTargets = (compiled: CompiledSearch) =>
+    replaceCandidates(compiled).filter((c) => !excluded.has(cookieIdentity(c)) && c.value !== replaceValue)
+
+  const persistFrozen = () =>
+    storage.session.set(FROZEN_KEY, frozen).catch((e: unknown) => console.warn('無法保存固定結果', e))
 
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
 
@@ -338,17 +415,22 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       if (!pageHostname) return set({ status: 'restricted' })
       set({ status: 'loading' })
       try {
-        const [fromBrowser, stored, storedUndo, storedNew] = await Promise.all([
+        const [fromBrowser, stored, storedUndo, storedNew, storedFrozen, storedSearch] = await Promise.all([
           cookieStore.getAll(query),
           storage.session.get<Record<string, CookiePatch>>(PENDING_KEY),
           storage.session.get<UndoRecord | null>(UNDO_KEY),
           storage.session.get<{ host: string; cookie: Cookie } | null>(NEW_COOKIE_KEY),
+          storage.session.get<FrozenResults | null>(FROZEN_KEY),
+          storage.session.get<{ host: string; criteria: SearchCriteria } | null>(SEARCH_KEY),
         ])
         cookies = fromBrowser
         host = pageHostname
         lastQuery = query
         undoRecord = storedUndo ?? null
         newCookie = storedNew?.host === pageHostname ? storedNew.cookie : null
+        frozen = storedFrozen ?? null
+        // 搜尋條件只在同一個網站還原，和固定結果一起讓 popup 意外關閉後回到原狀
+        search = storedSearch?.host === pageHostname ? storedSearch.criteria : EMPTY_SEARCH
         errors.clear()
         pending.clear()
         for (const [identity, patch] of Object.entries(stored ?? {})) pending.set(identity, patch)
@@ -554,8 +636,78 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       render()
     },
     setSearch(criteria) {
-      search = { ...search, ...criteria }
+      const next = { ...search, ...criteria }
+      if (searchKeyOf(next) !== searchKeyOf(search)) {
+        excluded.clear()
+        if (frozen) {
+          frozen = null
+          void persistFrozen()
+        }
+      }
+      search = next
       render()
+      void storage.session
+        .set(SEARCH_KEY, { host, criteria: search })
+        .catch((e: unknown) => console.warn('無法保存搜尋條件', e))
+    },
+    setReplaceValue(value) {
+      replaceValue = value.replace(/[\r\n]+/g, '')
+      render()
+    },
+    setReplaceExcluded(identity, exclude) {
+      if (exclude) excluded.add(identity)
+      else excluded.delete(identity)
+      render()
+    },
+    async replaceAll() {
+      if (replacing) return
+      const compiled = compileSearch(search)
+      const targets = replaceTargets(compiled)
+      if (!targets.length) return
+      const value = replaceValue
+      const shownBefore = shownCookies(compiled).map(cookieIdentity)
+      const ids = targets.map(cookieIdentity)
+      ids.forEach((id) => busy.add(id))
+      replacing = true
+      render()
+      try {
+        const previousUndo = undoRecord
+        const undoFor = (before: Cookie[]): UndoRecord => ({
+          host,
+          label: { kind: 'replace', count: before.length },
+          before,
+          created: [],
+        })
+        // 寫入前先記錄全部目標：寫到一半 popup 被關掉，也能復原已經取代的
+        await recordUndo(undoFor(targets))
+        const replaced: Cookie[] = []
+        for (const target of targets) {
+          const id = cookieIdentity(target)
+          const submitted = { ...target, value }
+          const rule = validateCookie(submitted, target)
+          const result = rule ? null : await cookieStore.set(submitted)
+          if (!result?.ok) {
+            errors.set(id, rule ? { kind: 'validation', rule } : { kind: 'rejected', reason: result?.reason ?? null })
+            continue
+          }
+          replaced.push(target)
+          cookies = cookies.map((c) => (cookieIdentity(c) === id ? result.cookie : c))
+          errors.delete(id)
+          // value 的未儲存修改被取代結果蓋過，其他欄位的未儲存修改保留
+          const { value: _overwritten, ...rest } = pending.get(id) ?? {}
+          setPending(id, result.cookie, rest)
+        }
+        // 寫完後改成只記錄真正取代的；全部失敗時保留原本的復原
+        await recordUndo(replaced.length ? undoFor(replaced) : previousUndo)
+        frozen = { host, searchKey: searchKeyOf(search), shown: shownBefore, replaced: replaced.map(cookieIdentity) }
+        const failed = targets.length - replaced.length
+        notice = { id: ++noticeSeq, kind: 'replaced', replaced: replaced.length, failed, undoable: replaced.length > 0 }
+        await Promise.all([persistFrozen(), persistPending()])
+      } finally {
+        ids.forEach((id) => busy.delete(id))
+        replacing = false
+        render()
+      }
     },
     async addCookie() {
       if (!loaded || newCookie) return

@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from '../../i18n'
 
-defineProps<{ title: string; body: string[]; confirmLabel: string }>()
+withDefaults(defineProps<{ title: string; body: string[]; confirmLabel: string; danger?: boolean }>(), { danger: true })
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const { t } = useI18n()
 
@@ -37,7 +37,8 @@ onMounted(() => {
       </button>
       <button
         type="button"
-        class="h-8 rounded-lg border border-danger bg-danger px-3 font-medium text-on-danger outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
+        class="h-8 rounded-lg border px-3 font-medium outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-accent"
+        :class="danger ? 'border-danger bg-danger text-on-danger' : 'border-accent bg-accent text-on-accent'"
         @click="emit('confirm')"
       >
         {{ confirmLabel }}

@@ -11,6 +11,7 @@ import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
 import DeleteAllButton from './components/DeleteAllButton.vue'
 import SearchBar from './components/SearchBar.vue'
+import ReplaceBar from './components/ReplaceBar.vue'
 import IconSearchX from '~icons/lucide/search-x'
 import UndoButton from './components/UndoButton.vue'
 import { useOperationLabels } from './labels'
@@ -39,6 +40,7 @@ watchEffect(() => {
       <span class="shrink-0 text-[12px] text-fg-muted">{{ countText }}</span>
     </header>
     <SearchBar v-if="state.status === 'ready'" :search="state.search" :error="state.searchError" />
+    <ReplaceBar v-if="state.status === 'ready' && state.search.query" :summary="state.replace" />
     <div
       v-if="state.status === 'ready' && state.showUndoBanner && state.undo"
       class="mx-3 mt-2 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-[12px]"
@@ -61,7 +63,7 @@ watchEffect(() => {
         <IconSearchX class="size-8" />
       </EmptyState>
       <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-1 pb-4">
-        <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
+        <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" :replace-value="state.replace.value" />
       </ul>
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
