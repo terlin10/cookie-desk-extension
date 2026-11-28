@@ -10,13 +10,14 @@ import {
   withoutValue,
   type CookiePatch,
 } from './cookie-patch'
-import { planReplace, runEach, type BulkOutcome, type ItemOutcome } from './bulk'
+import { runEach, type EachOutcome, type ItemOutcome } from './each-cookie'
+import { planReplace } from './replace-plan'
 import { pageHost } from './page'
 import type { PageCookieQuery } from './ports'
 import { compileSearch, EMPTY_SEARCH, matchesCookie, valueMatchRanges, type CompiledSearch, type SearchCriteria } from './search'
 import { createSessionState, type FrozenResults } from './session-state'
 import { tagsOf } from './tags'
-import { affectedIdentities, applyUndo, type UndoRecord } from './undo'
+import { affectedIdentities, applyUndo, createUndoRecord, type UndoRecord } from './undo'
 import { validateCookie } from './validation'
 import {
   NEW_COOKIE_ID,
@@ -79,7 +80,6 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
 
   const find = (identity: string) => cookies.find((c) => cookieIdentity(c) === identity)
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
-  const nextNoticeId = () => ++noticeSeq
 
   // ---------- 顯示中的 cookie ----------
 
@@ -99,11 +99,14 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 「刪除全部」的對象：目前顯示的 cookie，排除正在儲存或刪除中的 */
   const deleteAllTargets = (compiled: CompiledSearch) => shownCookies(compiled).filter((c) => !busy.has(cookieIdentity(c)))
 
-  /** 搜尋取代的候選：搜尋條件有效且有取代值時，「刪除全部」會作用的同一批 */
-  const replaceCandidates = (compiled: CompiledSearch) =>
-    compiled.kind === 'pattern' && replaceValue !== '' ? deleteAllTargets(compiled) : []
-
-  const replaceTargets = (compiled: CompiledSearch) => planReplace(replaceCandidates(compiled), excluded, replaceValue)
+  const replacePlan = (compiled: CompiledSearch) =>
+    planReplace({
+      shown: shownCookies(compiled),
+      busy,
+      searchValid: compiled.kind === 'pattern',
+      value: replaceValue,
+      excluded,
+    })
 
   // ---------- 對外狀態 ----------
 
@@ -113,7 +116,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     const compiled = compileSearch(search)
     const identities = new Set(cookies.map(cookieIdentity))
     const fixed = activeFrozen()
-    const candidates = new Set(replaceCandidates(compiled).map(cookieIdentity))
+    const plan = replacePlan(compiled)
+    const candidates = new Set(plan.candidates.map(cookieIdentity))
 
     const toView = (cookie: Cookie, isNew: boolean): CookieView => {
       const identity = isNew ? NEW_COOKIE_ID : cookieIdentity(cookie)
@@ -145,7 +149,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     const matchedCount = views.length
     if (newCookie) views.unshift(toView(newCookie, true))
 
-    const replaceNames = replaceTargets(compiled).map((c) => c.name)
+    const replaceNames = plan.targets.map((c) => c.name)
     const deletable = deleteAllTargets(compiled)
     const undo = currentUndo()
     set({
@@ -198,32 +202,45 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     await session.saveFrozen(next)
   }
 
+  /** 寫入前先記錄復原資訊；寫入失敗時還原成原本的復原。 */
+  const writeWithUndo = async <R extends { ok: boolean }>(record: UndoRecord, write: () => Promise<R>): Promise<R> => {
+    const previous = undoRecord
+    await recordUndo(record)
+    const result = await write()
+    if (!result.ok) await recordUndo(previous)
+    return result
+  }
+
   /**
-   * 刪除全部與搜尋取代共用的逐筆執行流程：標記 busy 與進行中旗標；寫入前先記錄全部對象的復原，
+   * 刪除全部與搜尋取代共用的逐筆執行流程：標記處理中與進行中旗標；寫入前先記錄全部對象的復原，
    * 做到一半 popup 被關掉也能復原已完成的；做完改成只記錄成功的，全部失敗時保留原本的復原。
+   * 結果由 apply 套用；不論成功或拋出例外，最後都會清掉旗標並更新畫面。
    */
-  const runBulkWrite = async (
-    targets: Cookie[],
-    label: (count: number) => UndoLabel,
-    setInProgress: (inProgress: boolean) => void,
-    run: (target: Cookie) => Promise<ItemOutcome>,
-  ): Promise<BulkOutcome> => {
+  const runEachWithUndo = async <T>(options: {
+    targets: Cookie[]
+    label: (count: number) => UndoLabel
+    setInProgress: (inProgress: boolean) => void
+    run: (target: Cookie) => Promise<ItemOutcome<T>>
+    apply: (outcome: EachOutcome<T>) => Promise<void>
+  }) => {
+    const { targets, label, setInProgress, run, apply } = options
     const ids = targets.map(cookieIdentity)
     ids.forEach((id) => busy.add(id))
     setInProgress(true)
     render()
     try {
       const previousUndo = undoRecord
-      const undoFor = (before: Cookie[]): UndoRecord => ({ host, label: label(before.length), before, created: [] })
+      const undoFor = (before: Cookie[]) => createUndoRecord(host, label(before.length), before)
       await recordUndo(undoFor(targets))
       const outcome = await runEach(targets, run)
       for (const { target, error } of outcome.failed) errors.set(cookieIdentity(target), error)
       const succeeded = outcome.succeeded.map((s) => s.target)
       await recordUndo(succeeded.length ? undoFor(succeeded) : previousUndo)
-      return outcome
+      await apply(outcome)
     } finally {
       ids.forEach((id) => busy.delete(id))
       setInProgress(false)
+      render()
     }
   }
 
@@ -296,21 +313,19 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       }
       busy.add(identity)
       try {
-        // 寫入前先記錄復原資訊；寫入失敗時還原成原本的復原
         const predicted = predictedIdentity(submitted)
         const overwritten = predicted === identity ? undefined : find(predicted)
-        const previousUndo = undoRecord
-        const undoFor = (created: Cookie): UndoRecord => ({
-          host,
-          label: { kind: isNew ? 'add' : 'edit', name: base?.name ?? submitted.name },
-          before: [base, overwritten].filter((c): c is Cookie => !!c),
-          created: cookieIdentity(created) !== identity && !find(cookieIdentity(created)) ? [created] : [],
-        })
-        await recordUndo(undoFor(asStored(submitted)))
-
-        const result = await cookieStore.set(submitted)
+        // 復原時寫回原本的與被覆蓋的；寫入前就已存在的身分不需要刪除
+        const undoFor = (created: Cookie) =>
+          createUndoRecord(
+            host,
+            { kind: isNew ? 'add' : 'edit', name: base?.name ?? submitted.name },
+            [base, overwritten].filter((c): c is Cookie => !!c),
+            [created],
+            (id) => !!find(id),
+          )
+        const result = await writeWithUndo(undoFor(asStored(submitted)), () => cookieStore.set(submitted))
         if (!result.ok) {
-          await recordUndo(previousUndo)
           errors.set(identity, { kind: 'rejected', reason: result.reason })
           return render()
         }
@@ -339,7 +354,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         if (latest) setPending(savedIdentity, result.cookie, editableFields(latest))
         if (removed.ok) errors.delete(identity)
         else errors.set(identity, { kind: 'rejected', reason: removed.reason })
-        notice = { id: nextNoticeId(), kind: isNew ? 'added' : 'saved', name: result.cookie.name, undoable: true }
+        notice = { id: ++noticeSeq, kind: isNew ? 'added' : 'saved', name: result.cookie.name, undoable: true }
         render()
         await Promise.all([session.savePending(pending), session.saveNewCookie(host, newCookie)])
       } finally {
@@ -369,18 +384,18 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       if (!target || busy.has(identity)) return
       busy.add(identity)
       try {
-        const previousUndo = undoRecord
-        await recordUndo({ host, label: { kind: 'delete', name: target.name }, before: [target], created: [] })
-        const removed = await cookieStore.remove(target)
+        const removed = await writeWithUndo(
+          createUndoRecord(host, { kind: 'delete', name: target.name }, [target]),
+          () => cookieStore.remove(target),
+        )
         if (!removed.ok) {
-          await recordUndo(previousUndo)
           errors.set(identity, { kind: 'deleteRejected', reason: removed.reason })
           return render()
         }
         cookies = cookies.filter((c) => cookieIdentity(c) !== identity)
         pending.delete(identity)
         errors.delete(identity)
-        notice = { id: nextNoticeId(), kind: 'deleted', name: target.name, undoable: true }
+        notice = { id: ++noticeSeq, kind: 'deleted', name: target.name, undoable: true }
         render()
         await session.savePending(pending)
       } finally {
@@ -392,25 +407,27 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       if (removingAll) return
       const targets = deleteAllTargets(compileSearch(search))
       if (!targets.length) return
-      const outcome = await runBulkWrite(
+      await runEachWithUndo({
         targets,
-        (count) => ({ kind: 'deleteAll', count }),
-        (v) => (removingAll = v),
-        async (target) => {
+        label: (count) => ({ kind: 'deleteAll', count }),
+        setInProgress: (v) => (removingAll = v),
+        run: async (target): Promise<ItemOutcome<null>> => {
           const removed = await cookieStore.remove(target)
-          return removed.ok ? { ok: true } : { ok: false, error: { kind: 'deleteRejected', reason: removed.reason } }
+          return removed.ok ? { ok: true, value: null } : { ok: false, error: { kind: 'deleteRejected', reason: removed.reason } }
         },
-      )
-      const deletedIds = new Set(outcome.succeeded.map((s) => cookieIdentity(s.target)))
-      for (const id of deletedIds) {
-        pending.delete(id)
-        errors.delete(id)
-      }
-      cookies = cookies.filter((c) => !deletedIds.has(cookieIdentity(c)))
-      const deleted = deletedIds.size
-      notice = { id: nextNoticeId(), kind: 'deletedAll', deleted, failed: outcome.failed.length, undoable: deleted > 0 }
-      render()
-      await session.savePending(pending)
+        apply: async (outcome) => {
+          const deletedIds = new Set(outcome.succeeded.map((s) => cookieIdentity(s.target)))
+          for (const id of deletedIds) {
+            pending.delete(id)
+            errors.delete(id)
+          }
+          cookies = cookies.filter((c) => !deletedIds.has(cookieIdentity(c)))
+          const deleted = deletedIds.size
+          notice = { id: ++noticeSeq, kind: 'deletedAll', deleted, failed: outcome.failed.length, undoable: deleted > 0 }
+          render()
+          await session.savePending(pending)
+        },
+      })
     },
 
     async undo() {
@@ -420,14 +437,15 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       const { failed, total } = await applyUndo(cookieStore, record)
       // 受影響的 cookie 已回到操作前的狀態，它們的錯誤不再適用；
       // 搜尋取代只改了 value，其他欄位的未儲存修改仍然有效，其餘操作則一併清除
+      const isReplace = record.label.kind === 'replace'
       const restoredById = new Map(record.before.map((c) => [cookieIdentity(c), c]))
       for (const id of affectedIdentities(record)) {
         errors.delete(id)
         const restored = restoredById.get(id)
-        if (record.label.kind === 'replace' && restored) setPending(id, restored, withoutValue(pending.get(id)))
+        if (isReplace && restored) setPending(id, restored, withoutValue(pending.get(id)))
         else pending.delete(id)
       }
-      if (record.label.kind === 'replace' && frozen) await setFrozen(null)
+      if (isReplace && frozen) await setFrozen(null)
       await session.savePending(pending)
       if (lastQuery) {
         try {
@@ -438,8 +456,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         }
       }
       notice = failed
-        ? { id: nextNoticeId(), kind: 'undoFailed', label: record.label, failed, total, undoable: false }
-        : { id: nextNoticeId(), kind: 'undone', label: record.label, undoable: false }
+        ? { id: ++noticeSeq, kind: 'undoFailed', label: record.label, failed, total, undoable: false }
+        : { id: ++noticeSeq, kind: 'undone', label: record.label, undoable: false }
       render()
     },
 
@@ -468,41 +486,41 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     async replaceAll() {
       if (replacing) return
       const compiled = compileSearch(search)
-      const targets = replaceTargets(compiled)
+      const { targets } = replacePlan(compiled)
       if (!targets.length) return
       const value = replaceValue
       // 固定結果用開始時的搜尋條件與清單；寫入途中改了搜尋條件，結果就不會被固定
       const searchKey = searchKeyOf(search, scope)
       const shownBefore = shownCookies(compiled).map(cookieIdentity)
-      const outcome = await runBulkWrite(
+      await runEachWithUndo({
         targets,
-        (count) => ({ kind: 'replace', count }),
-        (v) => (replacing = v),
-        async (target) => {
+        label: (count) => ({ kind: 'replace', count }),
+        setInProgress: (v) => (replacing = v),
+        run: async (target): Promise<ItemOutcome<Cookie>> => {
           const submitted = { ...target, value }
           const rule = validateCookie(submitted, target)
           if (rule) return { ok: false, error: { kind: 'validation', rule } }
           const result = await cookieStore.set(submitted)
           return result.ok
-            ? { ok: true, cookie: result.cookie }
+            ? { ok: true, value: result.cookie }
             : { ok: false, error: { kind: 'rejected', reason: result.reason } }
         },
-      )
-      for (const { target, result } of outcome.succeeded) {
-        const id = cookieIdentity(target)
-        const saved = result ?? { ...target, value }
-        cookies = cookies.map((c) => (cookieIdentity(c) === id ? saved : c))
-        errors.delete(id)
-        // value 的未儲存修改被取代結果蓋過，其他欄位的未儲存修改保留
-        setPending(id, saved, withoutValue(pending.get(id)))
-      }
-      const replaced = outcome.succeeded.length
-      if (replaced) {
-        await setFrozen({ host, searchKey, shown: shownBefore, replaced: outcome.succeeded.map((s) => cookieIdentity(s.target)) })
-      }
-      notice = { id: nextNoticeId(), kind: 'replaced', replaced, failed: outcome.failed.length, undoable: replaced > 0 }
-      render()
-      await session.savePending(pending)
+        apply: async (outcome) => {
+          for (const { target, value: saved } of outcome.succeeded) {
+            const id = cookieIdentity(target)
+            cookies = cookies.map((c) => (cookieIdentity(c) === id ? saved : c))
+            errors.delete(id)
+            // value 的未儲存修改被取代結果蓋過，其他欄位的未儲存修改保留
+            setPending(id, saved, withoutValue(pending.get(id)))
+          }
+          const replaced = outcome.succeeded.length
+          if (replaced) {
+            frozen = { host, searchKey, shown: shownBefore, replaced: outcome.succeeded.map((s) => cookieIdentity(s.target)) }
+          }
+          notice = { id: ++noticeSeq, kind: 'replaced', replaced, failed: outcome.failed.length, undoable: replaced > 0 }
+          await Promise.all([session.saveFrozen(frozen), session.savePending(pending)])
+        },
+      })
     },
 
     async addCookie() {

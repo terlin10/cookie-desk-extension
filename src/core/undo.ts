@@ -11,6 +11,26 @@ export interface UndoRecord {
   created: Cookie[]
 }
 
+/**
+ * 建立復原快照（純函式）。created 中和 before 重複、或寫入前就已存在的身分不需要在復原時刪除，
+ * 由 alreadyExists 判斷後排除。
+ */
+export function createUndoRecord(
+  host: string,
+  label: UndoLabel,
+  before: Cookie[],
+  created: Cookie[] = [],
+  alreadyExists: (identity: string) => boolean = () => false,
+): UndoRecord {
+  const beforeIds = new Set(before.map(cookieIdentity))
+  return {
+    host,
+    label,
+    before,
+    created: created.filter((c) => !beforeIds.has(cookieIdentity(c)) && !alreadyExists(cookieIdentity(c))),
+  }
+}
+
 /** 復原會碰到的所有 cookie 身分（寫回的與刪除的）。 */
 export const affectedIdentities = (record: UndoRecord) =>
   [...record.before, ...record.created].map(cookieIdentity)
