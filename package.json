@@ -1,0 +1,31 @@
+{
+  "name": "cookie-desk",
+  "description": "Chrome 擴充功能：檢視、編輯、新增與刪除目前網站的 cookie",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "build": "wxt build",
+    "zip": "wxt zip",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "postinstall": "wxt prepare"
+  },
+  "dependencies": {
+    "vue": "3.5.46"
+  },
+  "devDependencies": {
+    "@iconify-json/lucide": "1.2.155",
+    "@tailwindcss/vite": "4.3.5",
+    "@vue/compiler-sfc": "3.5.46",
+    "@wxt-dev/module-vue": "1.0.3",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "unplugin-icons": "24.0.0",
+    "vitest": "5.1.2",
+    "vue-tsc": "3.3.14",
+    "wxt": "0.21.5"
+  }
+}

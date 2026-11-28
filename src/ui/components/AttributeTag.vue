@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { AttributeTag } from '../../core/workbench'
+import { useI18n } from '../../i18n'
+
+const props = defineProps<{ tag: AttributeTag }>()
+const { t, formatExpiry, formatDateTime } = useI18n()
+
+const FLAG_LABELS = { httpOnly: 'HttpOnly', secure: 'Secure', partitioned: 'Partitioned', hostOnly: 'HostOnly' } as const
+
+const label = computed(() => {
+  const tag = props.tag
+  switch (tag.kind) {
+    case 'domain':
+      return tag.value
+    case 'path':
+      return t('tag.path', { path: tag.value })
+    case 'expires':
+      return formatExpiry(tag.expiry)
+    case 'sameSite':
+      return t('tag.sameSite', { value: tag.value })
+    case 'size':
+      return t('tag.size', { bytes: tag.bytes })
+    default:
+      return FLAG_LABELS[tag.kind]
+  }
+})
+
+const hint = computed(() => {
+  const tag = props.tag
+  if (tag.kind === 'expires') return tag.at === null ? t('tag.sessionHint') : t('tag.expiresAt', { date: formatDateTime(tag.at) })
+  if (tag.kind === 'size') return t('tag.sizeHint')
+  return undefined
+})
+</script>
+
+<template>
+  <span
+    :title="hint"
+    class="inline-flex h-5 items-center rounded px-1.5 text-[11px]"
+    :class="tag.emphasis ? 'bg-accent-soft text-accent-fg' : 'bg-tag text-tag-fg'"
+  >
+    {{ label }}
+  </span>
+</template>

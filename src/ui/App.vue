@@ -1,0 +1,43 @@
+<script setup lang="ts">
+import { watchEffect } from 'vue'
+import IconCookie from '~icons/lucide/cookie'
+import IconShieldAlert from '~icons/lucide/shield-alert'
+import IconTriangleAlert from '~icons/lucide/triangle-alert'
+import { useI18n } from '../i18n'
+import { useWorkbench } from './use-workbench'
+import CookieRow from './components/CookieRow.vue'
+import EmptyState from './components/EmptyState.vue'
+
+const { state } = useWorkbench()
+const { t, locale } = useI18n()
+
+watchEffect(() => {
+  document.documentElement.lang = locale.value
+  document.title = t('header.count', { count: state.value.status === 'ready' ? state.value.cookies.length : 0 })
+})
+</script>
+
+<template>
+  <div class="flex h-full flex-col">
+    <header v-if="state.status === 'ready'" class="flex items-center gap-2 border-b border-line px-3 py-2.5">
+      <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
+      <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: state.cookies.length }) }}</span>
+    </header>
+
+    <main class="min-h-0 flex-1 overflow-y-auto">
+      <EmptyState v-if="state.status === 'restricted'" :title="t('empty.restricted.title')" :body="t('empty.restricted.body')">
+        <IconShieldAlert class="size-8" />
+      </EmptyState>
+      <EmptyState v-else-if="state.status === 'error'" :title="t('status.error', { message: state.message })">
+        <IconTriangleAlert class="size-8 text-danger" />
+      </EmptyState>
+      <EmptyState v-else-if="state.status === 'ready' && state.cookies.length === 0" :title="t('empty.noCookies')">
+        <IconCookie class="size-8" />
+      </EmptyState>
+      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 py-2">
+        <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
+      </ul>
+      <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
+    </main>
+  </div>
+</template>

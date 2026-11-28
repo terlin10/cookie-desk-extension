@@ -1,0 +1,68 @@
+@import 'tailwindcss';
+
+/* Design token：明暗兩套，色彩一律從這裡取用。ticket 12 會加上手動切換。 */
+:root {
+  color-scheme: light;
+  --surface: #ffffff;
+  --surface-muted: #fafafa;
+  --border: #e4e4e7;
+  --text: #18181b;
+  --text-muted: #71717a;
+  --accent: #5b5bd6;
+  --accent-hover: #4c4cc4;
+  --accent-text: #5b5bd6;
+  --accent-soft: rgb(91 91 214 / 0.1);
+  --tag: #f4f4f5;
+  --tag-text: #52525b;
+  --danger: #dc2626;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --surface: #09090b;
+    --surface-muted: #18181b;
+    --border: #27272a;
+    --text: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --accent: #6e6ee6;
+    --accent-hover: #8080ee;
+    --accent-text: #a5a5f5;
+    --accent-soft: rgb(110 110 230 / 0.15);
+    --tag: #27272a;
+    --tag-text: #a1a1aa;
+    --danger: #f87171;
+  }
+}
+
+@theme inline {
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-line: var(--border);
+  --color-fg: var(--text);
+  --color-fg-muted: var(--text-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-tag: var(--tag);
+  --color-tag-fg: var(--tag-text);
+  --color-danger: var(--danger);
+  --radius-card: 8px;
+  --font-sans: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+html,
+body {
+  margin: 0;
+}
+
+body {
+  width: 480px;
+  height: 600px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}

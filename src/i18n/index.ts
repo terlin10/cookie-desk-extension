@@ -1,0 +1,46 @@
+import { computed, readonly, ref } from 'vue'
+import type { Expiry } from '../core/expiry'
+import { en, zhTW, type Message, type MessageKey, type Messages } from './messages'
+
+export type Locale = 'zh-TW' | 'en'
+
+const dictionaries: Record<Locale, Messages> = { 'zh-TW': zhTW, en }
+
+/** `zh-*` 一律顯示正體中文，其他語言顯示英文。 */
+export function resolveLocale(language: string | undefined): Locale {
+  return language?.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en'
+}
+
+const locale = ref<Locale>(resolveLocale(globalThis.navigator?.language))
+
+type Params = Record<string, string | number>
+
+function pick(message: Message, loc: Locale, params?: Params): string {
+  if (typeof message === 'string') return message
+  const count = params?.count
+  if (typeof count !== 'number') return message.other
+  return message[new Intl.PluralRules(loc).select(count)] ?? message.other
+}
+
+function interpolate(template: string, params?: Params): string {
+  if (!params) return template
+  return template.replace(/\{(\w+)\}/g, (m, key: string) => (key in params ? String(params[key]) : m))
+}
+
+export function useI18n() {
+  const t = (key: MessageKey, params?: Params) =>
+    interpolate(pick(dictionaries[locale.value][key], locale.value, params), params)
+
+  const relativeFormat = computed(() => new Intl.RelativeTimeFormat(locale.value, { numeric: 'always' }))
+  const dateFormat = computed(() => new Intl.DateTimeFormat(locale.value, { dateStyle: 'medium', timeStyle: 'short' }))
+
+  const formatExpiry = (expiry: Expiry) => {
+    if (expiry.state === 'session') return t('tag.session')
+    if (expiry.state === 'expired') return t('tag.expired')
+    return relativeFormat.value.format(expiry.value, expiry.unit)
+  }
+
+  const formatDateTime = (ms: number) => dateFormat.value.format(ms)
+
+  return { locale: readonly(locale), t, formatExpiry, formatDateTime }
+}

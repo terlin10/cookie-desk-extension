@@ -1,0 +1,9 @@
+{
+  "extends": "./.wxt/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "types": ["unplugin-icons/types/vue"]
+  },
+  "include": [".wxt/wxt.d.ts", "src/**/*", "wxt.config.ts", "vitest.config.ts"]
+}
