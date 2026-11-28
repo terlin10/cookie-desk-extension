@@ -35,8 +35,11 @@ export function storedDomain(c: Pick<Cookie, 'domain' | 'hostOnly'>): string {
   return c.hostOnly ? bare : `.${bare}`
 }
 
+/** 介面上可以選擇的 SameSite（未指定不是選項）。 */
+export type SameSiteChoice = Exclude<SameSite, 'Unspecified'>
+
 /** 介面上顯示的 SameSite：未指定時視同 Lax。 */
-export function effectiveSameSite(s: SameSite): Exclude<SameSite, 'Unspecified'> {
+export function effectiveSameSite(s: SameSite): SameSiteChoice {
   return s === 'Unspecified' ? 'Lax' : s
 }
 

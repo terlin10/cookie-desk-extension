@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeCookie } from './testing/fakes'
-import { PAGE, setup } from './testing/harness'
+import { NOW, PAGE, setup } from './testing/harness'
 
 describe('Cookie 工作台：屬性編輯與 Cookie 身分變更', () => {
   it('改 name 後儲存：新 cookie 存在、舊 cookie 不存在，清單顯示新 name', async () => {
@@ -105,5 +105,44 @@ describe('Cookie 工作台：屬性編輯與 Cookie 身分變更', () => {
 
     expect(store.cookies).toEqual([makeCookie(cookie)])
     expect(view(cookie.name).error).toEqual({ kind: 'validation', rule })
+  })
+
+  it('改名成已存在的 cookie 時，覆蓋那一筆，清單不會出現重複', async () => {
+    const { wb, store, view } = setup([
+      makeCookie({ name: 'theme', value: 'dark' }),
+      makeCookie({ name: 'color_theme', value: 'old' }),
+    ])
+    await wb.load({ url: PAGE })
+
+    await wb.edit(view('theme').identity, { name: 'color_theme' })
+    await wb.save(view('theme').identity)
+
+    expect(store.cookies).toEqual([makeCookie({ name: 'color_theme', value: 'dark' })])
+    const state = wb.getState()
+    expect(state.status === 'ready' && state.cookies.map((v) => v.cookie.name)).toEqual(['color_theme'])
+    expect(view('color_theme').withPendingEdit.value).toBe('dark')
+  })
+
+  it('改名成已存在的 cookie 時，在儲存前提示會覆蓋那一筆', async () => {
+    const { wb, view } = setup([makeCookie({ name: 'theme' }), makeCookie({ name: 'color_theme' })])
+    await wb.load({ url: PAGE })
+
+    await wb.edit(view('theme').identity, { name: 'color_theme' })
+
+    expect(view('theme').overwritesExisting).toBe(true)
+    await wb.edit(view('theme').identity, { name: 'other' })
+    expect(view('theme').overwritesExisting).toBe(false)
+  })
+
+  it('取消 Session 時，到期時間預設為 30 天後；再勾回 Session 則沒有到期時間', async () => {
+    const { wb, view } = setup([makeCookie({ name: 'theme', expires: null })])
+    await wb.load({ url: PAGE })
+
+    await wb.setSessionCookie(view('theme').identity, false)
+    expect(view('theme').withPendingEdit.expires).toBe(NOW + 30 * 24 * 60 * 60 * 1000)
+
+    await wb.setSessionCookie(view('theme').identity, true)
+    expect(view('theme').withPendingEdit.expires).toBeNull()
+    expect(view('theme').hasPendingEdit).toBe(false)
   })
 })

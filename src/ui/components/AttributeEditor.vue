@@ -1,15 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { cookieSize, effectiveSameSite } from '../../core/cookie'
+import { effectiveSameSite, type SameSiteChoice } from '../../core/cookie'
 import type { CookiePatch, CookieView } from '../../core/workbench'
 import { useI18n } from '../../i18n'
+import type { MessageKey } from '../../i18n/messages'
+import { submitOnEnter } from '../keyboard'
 
 const props = defineProps<{ view: CookieView }>()
-const emit = defineEmits<{ edit: [patch: CookiePatch]; submit: [] }>()
+const emit = defineEmits<{ edit: [patch: CookiePatch]; session: [session: boolean]; submit: [] }>()
 const { t } = useI18n()
 
 const c = computed(() => props.view.withPendingEdit)
-const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
+const size = computed(() => props.view.tags.find((tag) => tag.kind === 'size')?.bytes ?? 0)
+const onEnter = submitOnEnter(() => emit('submit'))
 
 /** datetime-local 使用本地時間、精確到分鐘的字串。 */
 function toLocalInput(ms: number): string {
@@ -18,19 +21,17 @@ function toLocalInput(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-function onSessionChange(e: Event) {
-  const session = (e.target as HTMLInputElement).checked
-  emit('edit', { expires: session ? null : Date.now() + DEFAULT_LIFETIME })
-}
-
 function onExpiresInput(e: Event) {
   const ms = new Date((e.target as HTMLInputElement).value).getTime()
   if (!Number.isNaN(ms)) emit('edit', { expires: ms })
 }
 
-const text = (field: 'domain' | 'path') => (e: Event) => emit('edit', { [field]: (e.target as HTMLInputElement).value })
-const flag = (field: 'httpOnly' | 'secure' | 'hostOnly') => (e: Event) =>
-  emit('edit', { [field]: (e.target as HTMLInputElement).checked })
+const SAME_SITE_CHOICES: SameSiteChoice[] = ['Lax', 'Strict', 'None']
+const FLAGS = [
+  { field: 'httpOnly', label: 'attr.httpOnly' },
+  { field: 'secure', label: 'attr.secure' },
+  { field: 'hostOnly', label: 'attr.hostOnly' },
+] as const satisfies readonly { field: keyof CookiePatch; label: MessageKey }[]
 
 const input =
   'h-7 min-w-0 rounded-md border border-line bg-surface-muted px-2 font-mono text-[12px] outline-none focus:border-accent focus:ring-1 focus:ring-accent'
@@ -44,8 +45,8 @@ const input =
       :class="input"
       :value="c.domain"
       spellcheck="false"
-      @input="text('domain')($event)"
-      @keydown.enter.prevent="!$event.isComposing && emit('submit')"
+      @input="emit('edit', { domain: ($event.target as HTMLInputElement).value })"
+      @keydown.enter="onEnter"
     />
 
     <label :for="`${view.identity}-path`" class="text-fg-muted">{{ t('attr.path') }}</label>
@@ -54,14 +55,19 @@ const input =
       :class="input"
       :value="c.path"
       spellcheck="false"
-      @input="text('path')($event)"
-      @keydown.enter.prevent="!$event.isComposing && emit('submit')"
+      @input="emit('edit', { path: ($event.target as HTMLInputElement).value })"
+      @keydown.enter="onEnter"
     />
 
     <span class="text-fg-muted">{{ t('attr.expires') }}</span>
     <div class="flex min-w-0 items-center gap-3">
       <label class="flex shrink-0 items-center gap-1.5">
-        <input type="checkbox" class="accent-accent" :checked="c.expires === null" @change="onSessionChange" />
+        <input
+          type="checkbox"
+          class="accent-accent"
+          :checked="c.expires === null"
+          @change="emit('session', ($event.target as HTMLInputElement).checked)"
+        />
         {{ t('attr.session') }}
       </label>
       <input
@@ -81,30 +87,27 @@ const input =
       :class="input"
       class="font-sans"
       :value="effectiveSameSite(c.sameSite)"
-      @change="emit('edit', { sameSite: ($event.target as HTMLSelectElement).value as 'Lax' | 'Strict' | 'None' })"
+      @change="emit('edit', { sameSite: ($event.target as HTMLSelectElement).value as SameSiteChoice })"
     >
-      <option value="Lax">Lax</option>
-      <option value="Strict">Strict</option>
-      <option value="None">None</option>
+      <option v-for="choice in SAME_SITE_CHOICES" :key="choice" :value="choice">{{ choice }}</option>
     </select>
 
     <span class="text-fg-muted">{{ t('attr.flags') }}</span>
     <div class="flex flex-wrap gap-x-4 gap-y-1">
-      <label class="flex items-center gap-1.5">
-        <input type="checkbox" class="accent-accent" :checked="c.httpOnly" @change="flag('httpOnly')($event)" />HttpOnly
-      </label>
-      <label class="flex items-center gap-1.5">
-        <input type="checkbox" class="accent-accent" :checked="c.secure" @change="flag('secure')($event)" />Secure
-      </label>
-      <label class="flex items-center gap-1.5">
-        <input type="checkbox" class="accent-accent" :checked="c.hostOnly" @change="flag('hostOnly')($event)" />HostOnly
+      <label v-for="f in FLAGS" :key="f.field" class="flex items-center gap-1.5">
+        <input
+          type="checkbox"
+          class="accent-accent"
+          :checked="c[f.field]"
+          @change="emit('edit', { [f.field]: ($event.target as HTMLInputElement).checked })"
+        />{{ t(f.label) }}
       </label>
       <label class="flex items-center gap-1.5 text-fg-muted" :title="t('attr.partitionedHint')">
-        <input type="checkbox" class="accent-accent" :checked="c.partitioned" disabled />Partitioned
+        <input type="checkbox" class="accent-accent" :checked="c.partitioned" disabled />{{ t('attr.partitioned') }}
       </label>
     </div>
 
     <span class="text-fg-muted">{{ t('attr.size') }}</span>
-    <span class="font-mono text-fg-muted">{{ t('attr.sizeValue', { bytes: cookieSize(c) }) }}</span>
+    <span class="font-mono text-fg-muted">{{ t('attr.sizeValue', { bytes: size }) }}</span>
   </div>
 </template>

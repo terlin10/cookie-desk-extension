@@ -1,5 +1,5 @@
 import { browser, type Browser } from 'wxt/browser'
-import type { Cookie, SameSite } from '../core/cookie'
+import { cookieIdentity, type Cookie, type SameSite } from '../core/cookie'
 import type { CookieStore } from '../core/ports'
 
 const SAME_SITE_FROM_CHROME: Record<Browser.cookies.SameSiteStatus, SameSite> = {
@@ -71,15 +71,20 @@ export const chromeCookieStore: CookieStore = {
     }
   },
   async remove(cookie) {
+    // chrome.cookies.remove 只能用「URL + name」指定，分不清 HostOnly 與帶前導點 domain 的同名 cookie，
+    // 可能刪到剛寫入的新 cookie。改用完整的 Cookie 身分寫入一個已過期的 cookie，只讓這一個失效。
     try {
-      const removed = await browser.cookies.remove({
-        url: cookieUrl(cookie),
+      await browser.cookies.set({ ...toChromeSetDetails(cookie), value: '', expirationDate: 1 })
+      const sameName = await browser.cookies.getAll({
         name: cookie.name,
         storeId: cookie.storeId,
         ...(cookie.partitionKey ? { partitionKey: { topLevelSite: cookie.partitionKey.topLevelSite } } : {}),
       })
-      if (removed) return { ok: true }
-      return { ok: false, reason: browser.runtime.lastError?.message ?? null }
+      const identity = cookieIdentity(cookie)
+      if (sameName.some((c) => cookieIdentity(fromChromeCookie(c)) === identity)) {
+        return { ok: false, reason: browser.runtime.lastError?.message ?? null }
+      }
+      return { ok: true }
     } catch (e) {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) }
     }

@@ -1,4 +1,4 @@
-import { cookieIdentity, cookieSize, effectiveSameSite, storedDomain, type Cookie } from './cookie'
+import { cookieIdentity, cookieSize, effectiveSameSite, storedDomain, type Cookie, type SameSiteChoice } from './cookie'
 import { describeExpiry, type Expiry } from './expiry'
 import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './ports'
 import { validateCookie, type ValidationRule } from './validation'
@@ -10,7 +10,7 @@ export type AttributeTag =
   | { kind: 'expires'; expiry: Expiry; at: number | null; emphasis: false }
   | { kind: 'httpOnly'; emphasis: true }
   | { kind: 'secure'; emphasis: true }
-  | { kind: 'sameSite'; value: 'Lax' | 'Strict' | 'None'; emphasis: false }
+  | { kind: 'sameSite'; value: SameSiteChoice; emphasis: false }
   | { kind: 'partitioned'; emphasis: true }
   | { kind: 'hostOnly'; emphasis: false }
   | { kind: 'size'; bytes: number; emphasis: false }
@@ -30,6 +30,8 @@ export interface CookieView {
   hasPendingEdit: boolean
   /** 未儲存修改會改變 Cookie 身分：儲存時會刪除原 cookie，並以新 cookie 取代 */
   replacesCookie: boolean
+  /** 預計寫入後的 Cookie 身分和清單上另一筆相同：儲存時會覆蓋那一筆 */
+  overwritesExisting: boolean
   /** 最近一次儲存失敗的原因；再次編輯時清除 */
   error: SaveError | null
   tags: AttributeTag[]
@@ -58,6 +60,8 @@ export interface Workbench {
   save(identity: string): Promise<void>
   /** 丟掉未儲存修改，回到最後一次儲存的狀態。 */
   discard(identity: string): Promise<void>
+  /** 切換是否為 Session cookie；取消 Session 時，到期時間預設為 30 天後。 */
+  setSessionCookie(identity: string, session: boolean): Promise<void>
   dismissNotice(id: number): void
 }
 
@@ -116,6 +120,7 @@ const predictedIdentity = (c: Cookie) => cookieIdentity({ ...c, domain: storedDo
 const applyPatch = (cookie: Cookie, patch: CookiePatch | undefined): Cookie => (patch ? { ...cookie, ...patch } : cookie)
 
 const PENDING_KEY = 'pendingEdits'
+const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
 
 /** Cookie 工作台：不依賴 Vue 的狀態與流程核心。 */
 export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps): Workbench {
@@ -140,6 +145,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const render = () => {
     if (!loaded) return
     const now = clock.now()
+    const identities = new Set(cookies.map(cookieIdentity))
     const views = cookies
       .map((cookie): CookieView => {
         const identity = cookieIdentity(cookie)
@@ -151,6 +157,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           withPendingEdit,
           hasPendingEdit: !!patch,
           replacesCookie: !!patch && predictedIdentity(withPendingEdit) !== identity,
+          overwritesExisting:
+            !!patch && predictedIdentity(withPendingEdit) !== identity && identities.has(predictedIdentity(withPendingEdit)),
           error: errors.get(identity) ?? null,
           tags: tagsOf(withPendingEdit, now),
         }
@@ -174,7 +182,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       console.warn('無法保存未儲存修改', e)
     })
 
-  return {
+  const api: Workbench = {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener)
@@ -232,23 +240,22 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           return render()
         }
         const savedIdentity = cookieIdentity(result.cookie)
-        if (savedIdentity !== identity) {
-          // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
-          const removed = await cookieStore.remove(base)
-          if (!removed.ok) {
-            errors.set(identity, { kind: 'rejected', reason: removed.reason })
-            cookies = [...cookies, result.cookie]
-            pending.delete(identity)
-            render()
-            return void (await persistPending())
-          }
-        }
-        errors.delete(identity)
-        cookies = cookies.map((c) => (cookieIdentity(c) === identity ? result.cookie : c))
-        // 寫入期間若又有新修改，以剛存下的值為基準保留下來
+        // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
+        const removed = savedIdentity === identity ? { ok: true as const } : await cookieStore.remove(base)
+        // 清單：原本那筆換成新的（舊的刪除失敗則兩筆並存）；被新 cookie 覆蓋的另一筆移除
+        cookies = cookies.flatMap((c) => {
+          const id = cookieIdentity(c)
+          if (id === identity) return removed.ok ? [result.cookie] : [c, result.cookie]
+          return id === savedIdentity ? [] : [c]
+        })
+        // 寫入期間若又有新修改，以剛存下的值為基準，移到新的 Cookie 身分上保留
         const latest = pending.get(identity)
         pending.delete(identity)
+        pending.delete(savedIdentity)
+        errors.delete(savedIdentity)
         if (latest) setPending(savedIdentity, result.cookie, latest)
+        if (removed.ok) errors.delete(identity)
+        else errors.set(identity, { kind: 'rejected', reason: removed.reason })
         notice = { id: ++noticeSeq, kind: 'saved', name: result.cookie.name }
         render()
         await persistPending()
@@ -262,10 +269,14 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       render()
       if (had) await persistPending()
     },
+    async setSessionCookie(identity, session) {
+      await api.edit(identity, { expires: session ? null : clock.now() + DEFAULT_LIFETIME })
+    },
     dismissNotice(id) {
       if (notice?.id !== id) return
       notice = null
       render()
     },
   }
+  return api
 }

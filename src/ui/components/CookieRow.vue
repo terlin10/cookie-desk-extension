@@ -8,6 +8,7 @@ import { useI18n } from '../../i18n'
 import { useWorkbench } from '../use-workbench'
 import AttributeEditor from './AttributeEditor.vue'
 import AttributeTag from './AttributeTag.vue'
+import { submitOnEnter } from '../keyboard'
 import ValueEditor from './ValueEditor.vue'
 
 const props = defineProps<{ view: CookieView }>()
@@ -21,13 +22,9 @@ const value = computed({
 
 const edit = (patch: CookiePatch) => void workbench.edit(props.view.identity, patch)
 const save = () => workbench.save(props.view.identity)
+const setSession = (session: boolean) => void workbench.setSessionCookie(props.view.identity, session)
 const expanded = ref(false)
-
-function onNameEnter(e: KeyboardEvent) {
-  if (e.isComposing) return
-  e.preventDefault()
-  void save()
-}
+const onNameEnter = submitOnEnter(() => void save())
 const discard = () => workbench.discard(props.view.identity)
 
 const errorText = computed(() => {
@@ -77,12 +74,16 @@ const errorText = computed(() => {
     <p v-if="view.replacesCookie" class="mt-1 rounded bg-accent-soft px-2 py-1 text-[11px] text-accent-fg">
       {{ t('cookie.replacesHint') }}
     </p>
+    <p v-if="view.overwritesExisting" class="mt-1 rounded bg-accent-soft px-2 py-1 text-[11px] text-danger">
+      {{ t('cookie.overwritesHint', { name: view.withPendingEdit.name }) }}
+    </p>
     <p v-if="errorText" class="mt-1 text-[11px] text-danger" role="alert">{{ errorText }}</p>
     <div class="mt-1.5 flex flex-wrap gap-1">
       <AttributeTag v-for="tag in view.tags" :key="tag.kind" :tag="tag" :aria-expanded="expanded" @click="expanded = true" />
     </div>
     <div v-if="expanded" class="mt-2 border-t border-dashed border-line pt-2">
-      <div class="mb-2 flex justify-end">
+      <div class="mb-2 flex items-center">
+        <span class="flex-1 text-[12px] font-medium text-accent-fg">{{ t('attr.tab') }}</span>
         <button
           type="button"
           :title="t('action.collapse')"
@@ -93,7 +94,7 @@ const errorText = computed(() => {
           <IconChevronUp class="size-3.5" />
         </button>
       </div>
-      <AttributeEditor :view="view" @edit="edit" @submit="save" />
+      <AttributeEditor :view="view" @edit="edit" @session="setSession" @submit="save" />
     </div>
   </li>
 </template>

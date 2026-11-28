@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue'
+import { submitOnEnter } from '../keyboard'
 
 const props = defineProps<{ modelValue: string; label: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
@@ -33,11 +34,7 @@ function onInput(e: Event) {
   })
 }
 
-function onEnter(e: KeyboardEvent) {
-  if (e.isComposing) return
-  e.preventDefault()
-  emit('submit')
-}
+const onEnter = submitOnEnter(() => emit('submit'))
 </script>
 
 <template>
