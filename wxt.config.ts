@@ -5,6 +5,7 @@ import { defineConfig } from 'wxt'
 export default defineConfig({
   srcDir: 'src',
   publicDir: 'public',
+  outDir: 'dist',
   modules: ['@wxt-dev/module-vue'],
   vite: () => ({
     plugins: [tailwindcss(), Icons({ compiler: 'vue3' })],
