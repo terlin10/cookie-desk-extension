@@ -63,6 +63,8 @@ export type WorkbenchState =
       /** 符合搜尋條件的 cookie 數量（不含還沒儲存的新 cookie） */
       matchedCount: number
       search: SearchCriteria
+      /** 「刪除全部」會作用的對象 */
+      deleteAll: DeleteAllSummary
       /** 正在依搜尋條件篩選（有搜尋字串且 regex 有效） */
       filtering: boolean
       /** regex 寫錯時的錯誤訊息；此時清單不篩選 */
@@ -72,6 +74,20 @@ export type WorkbenchState =
       /** snackbar 沒有顯示、但還可以復原時，頂部顯示「上一個操作」橫幅 */
       showUndoBanner: boolean
     }
+
+/** 範圍：目前頁面（ticket 02 會加入整個網站） */
+export type Scope = 'page'
+
+/** 「刪除全部」的對象摘要，供按鈕與確認視窗顯示；和 removeAll 實際刪除的對象一致。 */
+export interface DeleteAllSummary {
+  count: number
+  /** 其中有未儲存修改的筆數；刪除時這些修改會一併捨棄 */
+  withPendingEdits: number
+  filtering: boolean
+  query: string
+  scope: Scope
+  inProgress: boolean
+}
 
 /** 可以復原的上一個操作。 */
 export type UndoLabel = { kind: 'add' | 'edit' | 'delete'; name: string } | { kind: 'deleteAll'; count: number }
@@ -206,6 +222,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   let undoRecord: UndoRecord | null = null
   let notice: Notice | null = null
   let search: SearchCriteria = EMPTY_SEARCH
+  let removingAll = false
   let noticeSeq = 0
 
   const set = (next: WorkbenchState) => {
@@ -254,6 +271,17 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       matchedCount,
       search,
       filtering: compiled.kind === 'pattern',
+      deleteAll: (() => {
+        const targets = deleteAllTargets(compiled)
+        return {
+          count: targets.length,
+          withPendingEdits: targets.filter((c) => pending.has(cookieIdentity(c))).length,
+          filtering: compiled.kind === 'pattern',
+          query: search.query,
+          scope: 'page',
+          inProgress: removingAll,
+        }
+      })(),
       searchError: compiled.kind === 'invalid' ? compiled.message : null,
       notice,
       undo: undo?.label ?? null,
@@ -264,6 +292,10 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合搜尋條件就顯示 */
   const isShown = (compiled: CompiledSearch, cookie: Cookie) =>
     matchesCookie(compiled, cookie) || matchesCookie(compiled, applyPatch(cookie, pending.get(cookieIdentity(cookie))))
+
+  /** 「刪除全部」的對象：目前顯示的 cookie，排除正在儲存或刪除中的 */
+  const deleteAllTargets = (compiled: CompiledSearch) =>
+    cookies.filter((c) => isShown(compiled, c) && !busy.has(cookieIdentity(c)))
 
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
 
@@ -444,11 +476,13 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       }
     },
     async removeAll() {
-      const compiled = compileSearch(search)
-      const targets = cookies.filter((c) => isShown(compiled, c) && !busy.has(cookieIdentity(c)))
+      if (removingAll) return
+      const targets = deleteAllTargets(compileSearch(search))
       if (!targets.length) return
       const ids = targets.map(cookieIdentity)
       ids.forEach((id) => busy.add(id))
+      removingAll = true
+      render()
       try {
         const previousUndo = undoRecord
         const undoFor = (deleted: Cookie[]): UndoRecord => ({
@@ -457,6 +491,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           before: deleted,
           created: [],
         })
+        // 刪除前先記錄全部對象：刪到一半 popup 被關掉，也能復原已經刪掉的
         await recordUndo(undoFor(targets))
         const deleted: Cookie[] = []
         for (const target of targets) {
@@ -470,7 +505,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
             errors.set(id, { kind: 'deleteRejected', reason: removed.reason })
           }
         }
-        // 復原只還原真正刪掉的；全部失敗時保留原本的復原
+        // 刪完後改成只記錄真正刪掉的；全部失敗時保留原本的復原
         await recordUndo(deleted.length ? undoFor(deleted) : previousUndo)
         const deletedIds = new Set(deleted.map(cookieIdentity))
         cookies = cookies.filter((c) => !deletedIds.has(cookieIdentity(c)))
@@ -480,6 +515,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         await persistPending()
       } finally {
         ids.forEach((id) => busy.delete(id))
+        removingAll = false
+        render()
       }
     },
     async undo() {

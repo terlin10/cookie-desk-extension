@@ -97,4 +97,38 @@ describe('Cookie 工作台：刪除全部', () => {
 
     expect(ready(wb.getState())).toMatchObject({ notice: null, undo: null })
   })
+
+  it('有搜尋條件時刪除再復原，只恢復符合的那幾筆，其他不受影響', async () => {
+    const { wb, store, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'session' })
+    await wb.removeAll()
+    wb.setSearch({ query: '' })
+    await wb.edit(view('theme').identity, { value: 'changed' })
+    await wb.save(view('theme').identity)
+    await wb.edit(view('theme').identity, { value: 'unsaved' })
+
+    // 上一個操作是編輯 theme，復原它；再確認 session_* 沒有被復原
+    await wb.undo()
+    expect(store.cookies.map((c) => c.name)).toEqual(['theme'])
+  })
+
+  it('對外提供刪除全部的摘要：筆數、其中有未儲存修改的筆數、範圍與搜尋字串', async () => {
+    const { wb, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    await wb.edit(view('session_id').identity, { value: 'unsaved' })
+    await wb.addCookie()
+
+    expect(ready(wb.getState()).deleteAll).toEqual({
+      count: 3,
+      withPendingEdits: 1,
+      filtering: false,
+      query: '',
+      scope: 'page',
+      inProgress: false,
+    })
+
+    wb.setSearch({ query: 'theme' })
+    expect(ready(wb.getState()).deleteAll).toMatchObject({ count: 1, withPendingEdits: 0, filtering: true, query: 'theme' })
+  })
 })

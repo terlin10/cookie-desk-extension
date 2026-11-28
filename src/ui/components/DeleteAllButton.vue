@@ -1,24 +1,35 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import IconTrash from '~icons/lucide/trash-2'
+import type { DeleteAllSummary } from '../../core/workbench'
 import { useI18n } from '../../i18n'
 import { useWorkbench } from '../use-workbench'
 import ConfirmDialog from './ConfirmDialog.vue'
 
-/** filtering 時只刪除符合搜尋條件的 cookie */
-const props = defineProps<{ count: number; filtering: boolean; query: string }>()
+const props = defineProps<{ summary: DeleteAllSummary }>()
 const { workbench } = useWorkbench()
 const { t } = useI18n()
 const confirming = ref(false)
 
 const label = computed(() =>
-  t(props.filtering ? 'action.deleteMatched' : 'action.deleteAll', { count: props.count }),
+  t(props.summary.filtering ? 'action.deleteMatched' : 'action.deleteAll', { count: props.summary.count }),
 )
-const title = computed(() =>
-  props.filtering
-    ? t('confirm.deleteMatched.title', { count: props.count, query: props.query })
-    : t('confirm.deleteAll.title', { count: props.count }),
-)
+const title = computed(() => {
+  const { count, query, filtering } = props.summary
+  const scope = t('scope.page')
+  return filtering
+    ? t('confirm.deleteMatched.title', { count, query, scope })
+    : t('confirm.deleteAll.title', { count, scope })
+})
+const body = computed(() => {
+  const { withPendingEdits } = props.summary
+  return [
+    ...(withPendingEdits
+      ? [t('confirm.deleteAll.pendingWarning', { pending: withPendingEdits, count: withPendingEdits })]
+      : []),
+    t('confirm.deleteAll.undoHint'),
+  ]
+})
 
 function confirm() {
   confirming.value = false
@@ -29,7 +40,7 @@ function confirm() {
 <template>
   <button
     type="button"
-    :disabled="count === 0"
+    :disabled="summary.count === 0 || summary.inProgress"
     class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-danger/40 px-3 text-[12px] text-danger hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-40"
     @click="confirming = true"
   >
@@ -38,7 +49,7 @@ function confirm() {
   <ConfirmDialog
     v-if="confirming"
     :title="title"
-    :body="t('confirm.delete.body')"
+    :body="body"
     :confirm-label="t('action.delete')"
     @confirm="confirm"
     @cancel="confirming = false"

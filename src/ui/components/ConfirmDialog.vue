@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useI18n } from '../../i18n'
 
-defineProps<{ title: string; body: string; confirmLabel: string }>()
+defineProps<{ title: string; body: string[]; confirmLabel: string }>()
 const emit = defineEmits<{ confirm: []; cancel: [] }>()
 const { t } = useI18n()
 
@@ -19,11 +19,13 @@ onMounted(() => {
 <template>
   <dialog
     ref="dialog"
-    class="m-auto w-[340px] rounded-xl border border-line bg-surface p-4 text-fg shadow-xl backdrop:bg-black/40"
+    class="m-auto w-[340px] rounded-xl border border-line bg-surface p-4 text-fg shadow-xl backdrop:bg-backdrop"
     @cancel.prevent="emit('cancel')"
   >
     <h2 class="mb-1 text-[14px] font-semibold">{{ title }}</h2>
-    <p class="mb-4 text-[12px] text-fg-muted">{{ body }}</p>
+    <div class="mb-4 space-y-1 text-[12px] text-fg-muted">
+      <p v-for="(line, i) in body" :key="i">{{ line }}</p>
+    </div>
     <div class="flex justify-end gap-2 text-[12px]">
       <button
         ref="cancelButton"

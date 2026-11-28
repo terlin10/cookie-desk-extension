@@ -20,8 +20,8 @@ export function useOperationLabels() {
         return t('notice.deleted', { name: notice.name })
       case 'deletedAll':
         return notice.failed
-          ? t('notice.deletedAllPartial', { deleted: notice.deleted, failed: notice.failed })
-          : t('notice.deletedAll', { deleted: notice.deleted, count: notice.deleted })
+          ? t('notice.deletedAllPartial', { count: notice.deleted, failed: notice.failed })
+          : t('notice.deletedAll', { count: notice.deleted })
       case 'undone':
         return t('notice.undone', { label: undoLabel(notice.label) })
       case 'undoFailed':

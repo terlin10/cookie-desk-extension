@@ -76,11 +76,7 @@ watchEffect(() => {
         <IconPlus class="size-4" />{{ t('action.addCookie') }}
       </button>
       <span class="flex-1" />
-      <DeleteAllButton
-        :count="state.filtering ? state.matchedCount : state.savedCount"
-        :filtering="state.filtering"
-        :query="state.search.query"
-      />
+      <DeleteAllButton :summary="state.deleteAll" />
     </footer>
 
   </div>
