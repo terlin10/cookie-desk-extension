@@ -17,6 +17,7 @@
   --tag: #f4f4f5;
   --tag-text: #52525b;
   --danger: #dc2626;
+  --on-danger: #ffffff;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -36,6 +37,7 @@
     --tag: #27272a;
     --tag-text: #a1a1aa;
     --danger: #f87171;
+    --on-danger: #1c0a0a;
   }
 }
 
@@ -54,6 +56,7 @@
   --color-tag: var(--tag);
   --color-tag-fg: var(--tag-text);
   --color-danger: var(--danger);
+  --color-on-danger: var(--on-danger);
   --radius-card: 8px;
   --font-sans: system-ui, -apple-system, 'PingFang TC', 'Noto Sans TC', sans-serif;
   --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;

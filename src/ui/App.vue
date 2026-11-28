@@ -9,6 +9,7 @@ import { useWorkbench } from './use-workbench'
 import CookieRow from './components/CookieRow.vue'
 import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
+import DeleteAllButton from './components/DeleteAllButton.vue'
 import SearchBar from './components/SearchBar.vue'
 import IconSearchX from '~icons/lucide/search-x'
 import UndoButton from './components/UndoButton.vue'
@@ -74,6 +75,12 @@ watchEffect(() => {
       >
         <IconPlus class="size-4" />{{ t('action.addCookie') }}
       </button>
+      <span class="flex-1" />
+      <DeleteAllButton
+        :count="state.filtering ? state.matchedCount : state.savedCount"
+        :filtering="state.filtering"
+        :query="state.search.query"
+      />
     </footer>
 
   </div>

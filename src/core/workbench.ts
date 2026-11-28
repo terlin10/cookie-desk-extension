@@ -1,7 +1,7 @@
 import { cookieIdentity, cookieSize, effectiveSameSite, storedDomain, type Cookie, type SameSiteChoice } from './cookie'
 import { describeExpiry, type Expiry } from './expiry'
 import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './ports'
-import { compileSearch, EMPTY_SEARCH, matchesCookie, valueMatchRanges, type MatchRange, type SearchCriteria } from './search'
+import { compileSearch, EMPTY_SEARCH, type CompiledSearch, matchesCookie, valueMatchRanges, type MatchRange, type SearchCriteria } from './search'
 import { validateCookie, type ValidationRule } from './validation'
 
 /** 屬性 tag：以資料描述，文字由介面依語言產生。emphasis 表示用強調色的旗標。 */
@@ -74,7 +74,7 @@ export type WorkbenchState =
     }
 
 /** 可以復原的上一個操作。 */
-export type UndoLabel = { kind: 'add' | 'edit' | 'delete'; name: string }
+export type UndoLabel = { kind: 'add' | 'edit' | 'delete'; name: string } | { kind: 'deleteAll'; count: number }
 
 /** 復原所需的資訊：操作前受影響 cookie 的狀態，以及操作新建立的 cookie。 */
 interface UndoRecord {
@@ -88,6 +88,7 @@ interface UndoRecord {
 /** 給 snackbar 顯示的一次性通知；id 每次遞增，讓介面能分辨新通知。 */
 export type Notice =
   | { id: number; kind: 'added' | 'saved' | 'deleted'; name: string; undoable: boolean }
+  | { id: number; kind: 'deletedAll'; deleted: number; failed: number; undoable: boolean }
   | { id: number; kind: 'undone'; label: UndoLabel; undoable: false }
   | { id: number; kind: 'undoFailed'; label: UndoLabel; failed: number; total: number; undoable: false }
 
@@ -109,6 +110,8 @@ export interface Workbench {
   setSearch(criteria: Partial<SearchCriteria>): void
   /** 在清單頂部加入一筆套用預設值的新 cookie；同一時間最多一筆。 */
   addCookie(): Promise<void>
+  /** 刪除目前顯示的所有 cookie（有搜尋條件時只刪除符合的）；逐筆執行，一筆失敗不影響其他筆。 */
+  removeAll(): Promise<void>
   /** 復原上一個會寫入的操作；復原本身不能再被復原。 */
   undo(): Promise<void>
   dismissNotice(id: number): void
@@ -237,7 +240,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     const views = cookies
       .map((cookie) => toView(cookie, false))
       // 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合就顯示，編輯中的 cookie 不會因為改了內容而消失
-      .filter((view) => matchesCookie(compiled, view.cookie) || matchesCookie(compiled, view.withPendingEdit))
+      .filter((view) => isShown(compiled, view.cookie))
       .map((view) => ({ ...view, valueMatches: valueMatchRanges(compiled, view.withPendingEdit.value) }))
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
     const undo = currentUndo()
@@ -257,6 +260,10 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       showUndoBanner: !!undo && !notice,
     })
   }
+
+  /** 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合搜尋條件就顯示 */
+  const isShown = (compiled: CompiledSearch, cookie: Cookie) =>
+    matchesCookie(compiled, cookie) || matchesCookie(compiled, applyPatch(cookie, pending.get(cookieIdentity(cookie))))
 
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
 
@@ -434,6 +441,45 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         await persistPending()
       } finally {
         busy.delete(identity)
+      }
+    },
+    async removeAll() {
+      const compiled = compileSearch(search)
+      const targets = cookies.filter((c) => isShown(compiled, c) && !busy.has(cookieIdentity(c)))
+      if (!targets.length) return
+      const ids = targets.map(cookieIdentity)
+      ids.forEach((id) => busy.add(id))
+      try {
+        const previousUndo = undoRecord
+        const undoFor = (deleted: Cookie[]): UndoRecord => ({
+          host,
+          label: { kind: 'deleteAll', count: deleted.length },
+          before: deleted,
+          created: [],
+        })
+        await recordUndo(undoFor(targets))
+        const deleted: Cookie[] = []
+        for (const target of targets) {
+          const id = cookieIdentity(target)
+          const removed = await cookieStore.remove(target)
+          if (removed.ok) {
+            deleted.push(target)
+            pending.delete(id)
+            errors.delete(id)
+          } else {
+            errors.set(id, { kind: 'deleteRejected', reason: removed.reason })
+          }
+        }
+        // 復原只還原真正刪掉的；全部失敗時保留原本的復原
+        await recordUndo(deleted.length ? undoFor(deleted) : previousUndo)
+        const deletedIds = new Set(deleted.map(cookieIdentity))
+        cookies = cookies.filter((c) => !deletedIds.has(cookieIdentity(c)))
+        const failed = targets.length - deleted.length
+        notice = { id: ++noticeSeq, kind: 'deletedAll', deleted: deleted.length, failed, undoable: deleted.length > 0 }
+        render()
+        await persistPending()
+      } finally {
+        ids.forEach((id) => busy.delete(id))
       }
     },
     async undo() {
