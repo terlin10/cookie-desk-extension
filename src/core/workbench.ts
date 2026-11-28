@@ -34,7 +34,7 @@ export interface CookieView {
   /** 搜尋比對到的 value 片段（只在比對 value 時有值） */
   valueMatches: MatchRange[]
   /** 搜尋取代的預覽：有取代值且這筆是候選時才有值；included 為是否勾選，willChange 為 value 是否會改變 */
-  replace: { included: boolean; willChange: boolean } | null
+  replace: { included: boolean; willChange: boolean; newValue: string } | null
   /** 這筆在最近一次搜尋取代中被取代過（固定結果期間） */
   replaced: boolean
   /** 還沒儲存過的新 cookie（identity 為 NEW_COOKIE_ID） */
@@ -102,6 +102,8 @@ export interface ReplaceSummary {
   value: string
   targets: string[]
   inProgress: boolean
+  /** 有取代值、有目標、不在進行中時才能按下「取代並儲存」 */
+  canReplace: boolean
 }
 
 /** 取代後固定顯示的結果：搜尋條件組合不變時，清單維持取代前的那一批 */
@@ -235,8 +237,8 @@ const FROZEN_KEY = 'frozenResults'
 const SEARCH_KEY = 'search'
 
 /** 搜尋條件組合（字串、各開關、範圍）；改變時排除清單與固定結果都會重設 */
-const searchKeyOf = (criteria: SearchCriteria) =>
-  JSON.stringify([criteria.query, criteria.caseSensitive, criteria.regex, criteria.includeValue, criteria.includeDomain, 'page'])
+const searchKeyOf = (criteria: SearchCriteria, scope: Scope) =>
+  JSON.stringify([criteria.query, criteria.caseSensitive, criteria.regex, criteria.includeValue, criteria.includeDomain, scope])
 /** Chrome 一般視窗的 cookie store */
 const DEFAULT_STORE_ID = '0'
 const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
@@ -265,6 +267,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const excluded = new Set<string>()
   let replacing = false
   let frozen: FrozenResults | null = null
+  const scope: Scope = 'page'
   let noticeSeq = 0
 
   const set = (next: WorkbenchState) => {
@@ -306,7 +309,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         ...view,
         valueMatches: valueMatchRanges(compiled, view.withPendingEdit.value),
         replace: candidates.has(view.identity)
-          ? { included: !excluded.has(view.identity), willChange: view.cookie.value !== replaceValue }
+          ? {
+              included: !excluded.has(view.identity),
+              willChange: view.cookie.value !== replaceValue,
+              newValue: replaceValue,
+            }
           : null,
         replaced: !!fixed?.replaced.includes(view.identity),
       }))
@@ -322,12 +329,16 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       matchedCount,
       search,
       filtering: compiled.kind === 'pattern',
-      replace: {
-        available: compiled.kind === 'pattern',
-        value: replaceValue,
-        targets: replaceTargets(compiled).map((c) => c.name),
-        inProgress: replacing,
-      },
+      replace: (() => {
+        const targets = replaceTargets(compiled).map((c) => c.name)
+        return {
+          available: compiled.kind === 'pattern',
+          value: replaceValue,
+          targets,
+          inProgress: replacing,
+          canReplace: targets.length > 0 && !replacing,
+        }
+      })(),
       deleteAll: (() => {
         const targets = deleteAllTargets(compiled)
         return {
@@ -335,7 +346,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           withPendingEdits: targets.filter((c) => pending.has(cookieIdentity(c))).length,
           filtering: compiled.kind === 'pattern',
           query: search.query,
-          scope: 'page',
+          scope,
           inProgress: removingAll,
         }
       })(),
@@ -350,7 +361,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const matchesSearch = (compiled: CompiledSearch, cookie: Cookie) =>
     matchesCookie(compiled, cookie) || matchesCookie(compiled, applyPatch(cookie, pending.get(cookieIdentity(cookie))))
 
-  const activeFrozen = () => (frozen?.host === host && frozen.searchKey === searchKeyOf(search) ? frozen : null)
+  const activeFrozen = () => (frozen?.host === host && frozen.searchKey === searchKeyOf(search, scope) ? frozen : null)
 
   /** 目前顯示的 cookie（不含新 cookie）：取代後固定結果期間顯示那一批，否則依搜尋條件篩選 */
   const shownCookies = (compiled: CompiledSearch) => {
@@ -503,6 +514,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           return id === savedIdentity ? [] : [c]
         })
         if (isNew) cookies.push(result.cookie)
+        // 固定結果期間存下的新身分（新增或改名）也要留在清單上
+        const fixed = activeFrozen()
+        if (fixed && !fixed.shown.includes(savedIdentity)) {
+          frozen = { ...fixed, shown: [...fixed.shown, savedIdentity] }
+          void persistFrozen()
+        }
         // 寫入期間若又有新修改，以剛存下的值為基準，移到新的 Cookie 身分上保留
         const latest: CookiePatch | undefined = isNew ? (newCookie ?? undefined) : pending.get(identity)
         if (isNew) newCookie = null
@@ -615,10 +632,21 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       for (const cookie of toRemove) {
         if (!(await cookieStore.remove(cookie)).ok) failed++
       }
-      // 受影響的 cookie 已回到操作前的狀態，它們的未儲存修改與錯誤不再適用
+      // 受影響的 cookie 已回到操作前的狀態，它們的錯誤不再適用；
+      // 搜尋取代只改了 value，其他欄位的未儲存修改仍然有效，其餘操作則一併清除
       for (const cookie of [...record.before, ...record.created]) {
-        pending.delete(cookieIdentity(cookie))
-        errors.delete(cookieIdentity(cookie))
+        const id = cookieIdentity(cookie)
+        errors.delete(id)
+        if (record.label.kind === 'replace') {
+          const { value: _restored, ...rest } = pending.get(id) ?? {}
+          setPending(id, cookie, rest)
+        } else {
+          pending.delete(id)
+        }
+      }
+      if (record.label.kind === 'replace' && frozen) {
+        frozen = null
+        await persistFrozen()
       }
       await persistPending()
       if (lastQuery) {
@@ -637,7 +665,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     },
     setSearch(criteria) {
       const next = { ...search, ...criteria }
-      if (searchKeyOf(next) !== searchKeyOf(search)) {
+      if (searchKeyOf(next, scope) !== searchKeyOf(search, scope)) {
         excluded.clear()
         if (frozen) {
           frozen = null
@@ -665,6 +693,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       const targets = replaceTargets(compiled)
       if (!targets.length) return
       const value = replaceValue
+      // 固定結果用開始時的搜尋條件與清單；寫入途中改了搜尋條件，結果就不會被固定
+      const searchKey = searchKeyOf(search, scope)
       const shownBefore = shownCookies(compiled).map(cookieIdentity)
       const ids = targets.map(cookieIdentity)
       ids.forEach((id) => busy.add(id))
@@ -699,7 +729,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         }
         // 寫完後改成只記錄真正取代的；全部失敗時保留原本的復原
         await recordUndo(replaced.length ? undoFor(replaced) : previousUndo)
-        frozen = { host, searchKey: searchKeyOf(search), shown: shownBefore, replaced: replaced.map(cookieIdentity) }
+        if (replaced.length) frozen = { host, searchKey, shown: shownBefore, replaced: replaced.map(cookieIdentity) }
         const failed = targets.length - replaced.length
         notice = { id: ++noticeSeq, kind: 'replaced', replaced: replaced.length, failed, undoable: replaced.length > 0 }
         await Promise.all([persistFrozen(), persistPending()])

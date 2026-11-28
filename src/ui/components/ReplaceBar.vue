@@ -9,18 +9,17 @@ import ConfirmDialog from './ConfirmDialog.vue'
 
 const props = defineProps<{ summary: ReplaceSummary }>()
 const { workbench } = useWorkbench()
-const { t } = useI18n()
+const { t, formatList } = useI18n()
 const confirming = ref(false)
 
-const disabled = computed(() => !props.summary.available || props.summary.targets.length === 0 || props.summary.inProgress)
 const askConfirm = () => {
-  if (!disabled.value) confirming.value = true
+  if (props.summary.canReplace) confirming.value = true
 }
 const onEnter = submitOnEnter(askConfirm)
 
 const body = computed(() => [
   t('confirm.replace.value', { value: props.summary.value }),
-  t('confirm.replace.targets', { names: props.summary.targets.join('、') }),
+  t('confirm.replace.targets', { names: formatList(props.summary.targets) }),
   t('confirm.replace.undoHint'),
 ])
 
@@ -46,7 +45,7 @@ function confirm() {
       />
       <button
         type="button"
-        :disabled="disabled"
+        :disabled="!summary.canReplace"
         class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-accent bg-accent px-3 text-[12px] font-medium text-on-accent hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-40"
         @click="askConfirm"
       >

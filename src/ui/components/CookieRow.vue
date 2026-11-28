@@ -14,7 +14,7 @@ import ReplacePreview from './ReplacePreview.vue'
 import { submitOnEnter } from '../keyboard'
 import ValueEditor from './ValueEditor.vue'
 
-const props = defineProps<{ view: CookieView; replaceValue: string }>()
+const props = defineProps<{ view: CookieView }>()
 const { workbench } = useWorkbench()
 const { t } = useI18n()
 
@@ -107,9 +107,9 @@ const errorText = computed(() => {
       @submit="save"
     />
     <ReplacePreview
-      v-if="view.replace?.included && view.replace.willChange && replaceValue"
+      v-if="view.replace?.included && view.replace.willChange"
       :from="view.cookie.value"
-      :to="replaceValue"
+      :to="view.replace.newValue"
     />
     <MatchHighlight
       v-else-if="view.valueMatches.length"

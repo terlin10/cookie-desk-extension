@@ -12,7 +12,7 @@ const original = computed(() => (props.from.length > MAX ? `${props.from.slice(0
 
 <template>
   <p class="mt-1 truncate font-mono text-[11px] text-fg-muted">
-    <span class="font-sans">{{ t('replace.preview') }}：</span>
+    <span class="font-sans">{{ t('replace.preview') }}</span>
     <del class="rounded-sm bg-danger/10 text-danger">{{ original }}</del>
     →
     <ins class="rounded-sm bg-highlight text-fg no-underline">{{ to }}</ins>

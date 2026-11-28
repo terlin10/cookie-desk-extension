@@ -42,5 +42,9 @@ export function useI18n() {
 
   const formatDateTime = (ms: number) => dateFormat.value.format(ms)
 
-  return { locale: readonly(locale), t, formatExpiry, formatDateTime }
+  const listFormat = computed(() => new Intl.ListFormat(locale.value, { style: 'short', type: 'conjunction' }))
+  /** 依語言串接清單，例如「a、b 和 c」／「a, b, & c」 */
+  const formatList = (items: string[]) => listFormat.value.format(items)
+
+  return { locale: readonly(locale), t, formatExpiry, formatDateTime, formatList }
 }

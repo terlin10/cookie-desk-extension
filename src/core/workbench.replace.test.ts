@@ -18,12 +18,13 @@ describe('Cookie 工作台：搜尋取代', () => {
 
     wb.setReplaceValue('X')
 
-    expect(view('session_id').replace).toEqual({ included: true, willChange: true })
+    expect(view('session_id').replace).toEqual({ included: true, willChange: true, newValue: 'X' })
     expect(ready(wb.getState()).replace).toEqual({
       available: true,
       value: 'X',
       targets: ['session_id', 'session_token'],
       inProgress: false,
+      canReplace: true,
     })
   })
 
@@ -90,7 +91,7 @@ describe('Cookie 工作台：搜尋取代', () => {
     wb.setReplaceValue('a1')
 
     expect(ready(wb.getState()).replace.targets).toEqual(['session_token'])
-    expect(view('session_id').replace).toEqual({ included: true, willChange: false })
+    expect(view('session_id').replace).toEqual({ included: true, willChange: false, newValue: 'a1' })
   })
 
   it('regex 寫錯時不能取代（清單不篩選，避免取代全部）', async () => {
@@ -192,5 +193,72 @@ describe('Cookie 工作台：搜尋取代', () => {
     wb.setReplaceValue('a\nb')
 
     expect(ready(wb.getState()).replace.value).toBe('ab')
+  })
+
+  it('復原取代後，解除固定結果與「已取代」標記，其他欄位的未儲存修改保留', async () => {
+    const { wb, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    await wb.edit(view('session_id').identity, { httpOnly: true })
+    wb.setSearch({ query: 'se', includeValue: true })
+    wb.setReplaceValue('X')
+    await wb.replaceAll()
+
+    await wb.undo()
+
+    expect(ready(wb.getState()).cookies.map((v) => v.cookie.name)).toEqual(['session_id', 'session_token', 'widget_state'])
+    expect(view('widget_state').replaced).toBe(false)
+    expect(view('session_id').withPendingEdit).toMatchObject({ value: 'a1', httpOnly: true })
+  })
+
+  it('全部寫入失敗時，不建立固定結果', async () => {
+    const { wb, store, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'session_id' })
+    wb.setReplaceValue('X')
+    store.rejectNextSet = 'nope'
+
+    await wb.replaceAll()
+
+    expect(view('session_id').replaced).toBe(false)
+    expect(ready(wb.getState()).notice).toMatchObject({ kind: 'replaced', replaced: 0, failed: 1, undoable: false })
+  })
+
+  it('取代寫入期間改了搜尋條件，不會用新條件固定舊的結果', async () => {
+    const { wb } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'session' })
+    wb.setReplaceValue('X')
+
+    const replacing = wb.replaceAll()
+    wb.setSearch({ query: 'theme' })
+    await replacing
+
+    expect(ready(wb.getState()).cookies.map((v) => v.cookie.name)).toEqual(['theme'])
+  })
+
+  it('固定結果期間新增並儲存的 cookie，仍會顯示在清單上', async () => {
+    const { wb } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'session' })
+    wb.setReplaceValue('X')
+    await wb.replaceAll()
+
+    await wb.addCookie()
+    await wb.edit(NEW_COOKIE_ID, { name: 'extra' })
+    await wb.save(NEW_COOKIE_ID)
+
+    expect(ready(wb.getState()).cookies.map((v) => v.cookie.name)).toContain('extra')
+  })
+
+  it('取代預覽帶有新值；按鈕是否可用由核心決定', async () => {
+    const { wb, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'session_id' })
+    expect(ready(wb.getState()).replace.canReplace).toBe(false)
+
+    wb.setReplaceValue('X')
+
+    expect(view('session_id').replace).toEqual({ included: true, willChange: true, newValue: 'X' })
+    expect(ready(wb.getState()).replace.canReplace).toBe(true)
   })
 })

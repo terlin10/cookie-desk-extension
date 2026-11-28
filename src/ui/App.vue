@@ -63,7 +63,7 @@ watchEffect(() => {
         <IconSearchX class="size-8" />
       </EmptyState>
       <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-1 pb-4">
-        <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" :replace-value="state.replace.value" />
+        <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
       </ul>
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
