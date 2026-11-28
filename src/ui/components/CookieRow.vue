@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import IconCheck from '~icons/lucide/check'
 import IconChevronUp from '~icons/lucide/chevron-up'
+import IconTrash from '~icons/lucide/trash-2'
 import IconX from '~icons/lucide/x'
 import type { CookiePatch, CookieView } from '../../core/workbench'
 import { useI18n } from '../../i18n'
@@ -30,8 +31,9 @@ const discard = () => workbench.discard(props.view.identity)
 const errorText = computed(() => {
   const error = props.view.error
   if (!error) return null
-  const reason = error.kind === 'validation' ? t(`error.${error.rule}`) : (error.reason ?? t('error.rejectedUnknown'))
-  return t('error.prefix', { reason })
+  if (error.kind === 'validation') return t('error.prefix', { reason: t(`error.${error.rule}`) })
+  if (error.kind === 'deleteRejected') return t('error.deletePrefix', { reason: error.reason ?? t('error.deleteUnknown') })
+  return t('error.prefix', { reason: error.reason ?? t('error.rejectedUnknown') })
 })
 </script>
 
@@ -64,6 +66,15 @@ const errorText = computed(() => {
           <IconCheck class="size-3.5" />{{ t('action.save') }}
         </button>
       </template>
+      <button
+        type="button"
+        :title="t('action.delete')"
+        :aria-label="t('action.delete')"
+        class="grid size-7 shrink-0 place-items-center rounded-md border border-line text-fg-muted hover:border-danger/50 hover:bg-danger/10 hover:text-danger"
+        @click="workbench.remove(view.identity)"
+      >
+        <IconTrash class="size-3.5" />
+      </button>
     </div>
     <ValueEditor
       v-model="value"

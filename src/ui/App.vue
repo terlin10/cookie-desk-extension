@@ -8,9 +8,12 @@ import { useWorkbench } from './use-workbench'
 import CookieRow from './components/CookieRow.vue'
 import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
+import UndoButton from './components/UndoButton.vue'
+import { useOperationLabels } from './labels'
 
 const { state } = useWorkbench()
 const { t, locale } = useI18n()
+const { undoLabel } = useOperationLabels()
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
@@ -24,6 +27,13 @@ watchEffect(() => {
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
       <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: state.cookies.length }) }}</span>
     </header>
+    <div
+      v-if="state.status === 'ready' && state.undo && !state.notice"
+      class="mx-3 mt-2 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-[12px]"
+    >
+      <span class="min-w-0 flex-1 truncate">{{ t('undo.banner', { label: undoLabel(state.undo) }) }}</span>
+      <UndoButton class="border-accent/40 text-accent-fg hover:bg-accent-soft" />
+    </div>
 
     <main class="min-h-0 flex-1 overflow-y-auto">
       <EmptyState v-if="state.status === 'restricted'" :title="t('empty.restricted.title')" :body="t('empty.restricted.body')">
@@ -41,6 +51,6 @@ watchEffect(() => {
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
 
-    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" />
+    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" :can-undo="state.undo !== null" />
   </div>
 </template>

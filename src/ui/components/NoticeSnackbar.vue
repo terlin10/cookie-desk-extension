@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onScopeDispose, watch } from 'vue'
 import type { Notice } from '../../core/workbench'
-import { useI18n } from '../../i18n'
+import { useOperationLabels } from '../labels'
 import { useWorkbench } from '../use-workbench'
+import UndoButton from './UndoButton.vue'
 
-const props = defineProps<{ notice: Notice | null }>()
+const props = defineProps<{ notice: Notice | null; canUndo: boolean }>()
 const { workbench } = useWorkbench()
-const { t } = useI18n()
+const { noticeText } = useOperationLabels()
 
 const DURATION = 8000
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -33,9 +34,13 @@ onScopeDispose(() => clearTimeout(timer))
       <div
         v-if="notice"
         :key="notice.id"
-        class="pointer-events-auto w-full rounded-lg bg-fg px-3 py-2 text-[12px] text-surface shadow-lg"
+        class="pointer-events-auto flex w-full items-center gap-3 rounded-lg bg-fg px-3 py-2 text-[12px] text-surface shadow-lg"
       >
-        {{ t('notice.saved', { name: notice.name }) }}
+        <span class="min-w-0 flex-1 truncate">{{ noticeText(notice) }}</span>
+        <UndoButton
+          v-if="canUndo && (notice.kind === 'saved' || notice.kind === 'deleted')"
+          class="border-surface/40 hover:bg-surface/10"
+        />
       </div>
     </Transition>
   </div>

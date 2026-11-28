@@ -1,0 +1,24 @@
+import type { Notice, UndoLabel } from '../core/workbench'
+import { useI18n } from '../i18n'
+
+/** 操作與通知的顯示文字，snackbar 與復原橫幅共用。 */
+export function useOperationLabels() {
+  const { t } = useI18n()
+
+  const undoLabel = (label: UndoLabel) => t(label.kind === 'edit' ? 'undo.edit' : 'undo.delete', { name: label.name })
+
+  const noticeText = (notice: Notice) => {
+    switch (notice.kind) {
+      case 'saved':
+        return t('notice.saved', { name: notice.name })
+      case 'deleted':
+        return t('notice.deleted', { name: notice.name })
+      case 'undone':
+        return t('notice.undone', { label: undoLabel(notice.label) })
+      case 'undoFailed':
+        return t('notice.undoFailed', { label: undoLabel(notice.label) })
+    }
+  }
+
+  return { undoLabel, noticeText }
+}
