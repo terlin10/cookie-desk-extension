@@ -1,5 +1,5 @@
-import { cookieIdentity, type Cookie } from '../cookie'
-import type { Clock, CookieStore, PageCookieQuery, SettingsStorage, StorageArea, WriteResult } from '../ports'
+import { cookieIdentity, storedDomain, type Cookie } from '../cookie'
+import type { Clock, CookieStore, PageCookieQuery, RemoveResult, SettingsStorage, StorageArea, WriteResult } from '../ports'
 
 export const DEFAULT_STORE_ID = '0'
 
@@ -37,6 +37,8 @@ export class FakeCookieStore implements CookieStore {
   failNextGetAll: Error | null = null
   /** 設定後，下一次寫入會被瀏覽器拒絕，並回傳這個原因。 */
   rejectNextSet: string | null = null
+  /** 設定後，下一次刪除會失敗，並回傳這個原因。 */
+  rejectNextRemove: string | null = null
   getAllCalls = 0
   setCalls = 0
 
@@ -70,12 +72,28 @@ export class FakeCookieStore implements CookieStore {
       this.rejectNextSet = null
       return { ok: false, reason }
     }
-    const id = cookieIdentity(cookie)
-    const stored = { ...cookie }
+    // 和 Chrome 一樣：非 HostOnly 的 domain 會存成有前導點的形式
+    const stored = { ...cookie, domain: storedDomain(cookie) }
+    const id = cookieIdentity(stored)
     const i = this.cookies.findIndex((c) => cookieIdentity(c) === id)
     if (i >= 0) this.cookies[i] = stored
     else this.cookies.push(stored)
     return { ok: true, cookie: { ...stored } }
+  }
+
+  async remove(cookie: Cookie): Promise<RemoveResult> {
+    if (this.rejectNextRemove) {
+      const reason = this.rejectNextRemove
+      this.rejectNextRemove = null
+      return { ok: false, reason }
+    }
+    const id = cookieIdentity(cookie)
+    this.cookies = this.cookies.filter((c) => cookieIdentity(c) !== id)
+    return { ok: true }
+  }
+
+  findAll(name: string): Cookie[] {
+    return this.cookies.filter((c) => c.name === name)
   }
 
   find(name: string): Cookie | undefined {

@@ -26,6 +26,15 @@ export function cookieIdentity(c: Pick<Cookie, 'name' | 'domain' | 'path' | 'sto
   return JSON.stringify([c.storeId, c.name, c.domain, c.path, c.partitionKey?.topLevelSite ?? null])
 }
 
+/**
+ * 瀏覽器實際存下的 domain：HostOnly 的 cookie 沒有前導點，其他的有。
+ * 用來預測寫入後的 Cookie 身分。
+ */
+export function storedDomain(c: Pick<Cookie, 'domain' | 'hostOnly'>): string {
+  const bare = c.domain.replace(/^\./, '')
+  return c.hostOnly ? bare : `.${bare}`
+}
+
 /** 介面上顯示的 SameSite：未指定時視同 Lax。 */
 export function effectiveSameSite(s: SameSite): Exclude<SameSite, 'Unspecified'> {
   return s === 'Unspecified' ? 'Lax' : s

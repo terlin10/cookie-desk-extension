@@ -70,4 +70,18 @@ export const chromeCookieStore: CookieStore = {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) }
     }
   },
+  async remove(cookie) {
+    try {
+      const removed = await browser.cookies.remove({
+        url: cookieUrl(cookie),
+        name: cookie.name,
+        storeId: cookie.storeId,
+        ...(cookie.partitionKey ? { partitionKey: { topLevelSite: cookie.partitionKey.topLevelSite } } : {}),
+      })
+      if (removed) return { ok: true }
+      return { ok: false, reason: browser.runtime.lastError?.message ?? null }
+    } catch (e) {
+      return { ok: false, reason: e instanceof Error ? e.message : String(e) }
+    }
+  },
 }

@@ -1,4 +1,4 @@
-import { cookieIdentity, cookieSize, effectiveSameSite, type Cookie } from './cookie'
+import { cookieIdentity, cookieSize, effectiveSameSite, storedDomain, type Cookie } from './cookie'
 import { describeExpiry, type Expiry } from './expiry'
 import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './ports'
 import { validateCookie, type ValidationRule } from './validation'
@@ -15,8 +15,11 @@ export type AttributeTag =
   | { kind: 'hostOnly'; emphasis: false }
   | { kind: 'size'; bytes: number; emphasis: false }
 
-/** 可在不改變 Cookie 身分的前提下修改的欄位（name／domain／path 由 ticket 04 開放）。 */
-export type CookiePatch = Partial<Omit<Cookie, 'name' | 'domain' | 'path' | 'storeId' | 'partitionKey'>>
+/**
+ * 可以修改的欄位。storeId 與 partitionKey 不能改；Partitioned 需要依頂層網站產生 partitionKey，
+ * 由 ticket 02 開放。
+ */
+export type CookiePatch = Partial<Omit<Cookie, 'storeId' | 'partitionKey' | 'partitioned'>>
 
 export interface CookieView {
   identity: string
@@ -25,6 +28,8 @@ export interface CookieView {
   /** 套用未儲存修改後、畫面上顯示的值 */
   withPendingEdit: Cookie
   hasPendingEdit: boolean
+  /** 未儲存修改會改變 Cookie 身分：儲存時會刪除原 cookie，並以新 cookie 取代 */
+  replacesCookie: boolean
   /** 最近一次儲存失敗的原因；再次編輯時清除 */
   error: SaveError | null
   tags: AttributeTag[]
@@ -105,6 +110,9 @@ function normalizePatch(patch: CookiePatch): CookiePatch {
   return patch.value === undefined ? patch : { ...patch, value: patch.value.replace(/[\r\n]+/g, '') }
 }
 
+/** 寫入後瀏覽器會存成的 Cookie 身分（非 HostOnly 的 domain 會補上前導點）。 */
+const predictedIdentity = (c: Cookie) => cookieIdentity({ ...c, domain: storedDomain(c) })
+
 const applyPatch = (cookie: Cookie, patch: CookiePatch | undefined): Cookie => (patch ? { ...cookie, ...patch } : cookie)
 
 const PENDING_KEY = 'pendingEdits'
@@ -142,6 +150,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           cookie,
           withPendingEdit,
           hasPendingEdit: !!patch,
+          replacesCookie: !!patch && predictedIdentity(withPendingEdit) !== identity,
           error: errors.get(identity) ?? null,
           tags: tagsOf(withPendingEdit, now),
         }
@@ -222,11 +231,24 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           errors.set(identity, { kind: 'rejected', reason: result.reason })
           return render()
         }
+        const savedIdentity = cookieIdentity(result.cookie)
+        if (savedIdentity !== identity) {
+          // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
+          const removed = await cookieStore.remove(base)
+          if (!removed.ok) {
+            errors.set(identity, { kind: 'rejected', reason: removed.reason })
+            cookies = [...cookies, result.cookie]
+            pending.delete(identity)
+            render()
+            return void (await persistPending())
+          }
+        }
         errors.delete(identity)
         cookies = cookies.map((c) => (cookieIdentity(c) === identity ? result.cookie : c))
         // 寫入期間若又有新修改，以剛存下的值為基準保留下來
         const latest = pending.get(identity)
-        if (latest) setPending(identity, result.cookie, latest)
+        pending.delete(identity)
+        if (latest) setPending(savedIdentity, result.cookie, latest)
         notice = { id: ++noticeSeq, kind: 'saved', name: result.cookie.name }
         render()
         await persistPending()

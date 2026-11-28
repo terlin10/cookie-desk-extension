@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import IconCheck from '~icons/lucide/check'
+import IconChevronUp from '~icons/lucide/chevron-up'
 import IconX from '~icons/lucide/x'
-import type { CookieView } from '../../core/workbench'
+import type { CookiePatch, CookieView } from '../../core/workbench'
 import { useI18n } from '../../i18n'
 import { useWorkbench } from '../use-workbench'
+import AttributeEditor from './AttributeEditor.vue'
 import AttributeTag from './AttributeTag.vue'
 import ValueEditor from './ValueEditor.vue'
 
@@ -17,7 +19,15 @@ const value = computed({
   set: (v: string) => void workbench.edit(props.view.identity, { value: v }),
 })
 
+const edit = (patch: CookiePatch) => void workbench.edit(props.view.identity, patch)
 const save = () => workbench.save(props.view.identity)
+const expanded = ref(false)
+
+function onNameEnter(e: KeyboardEvent) {
+  if (e.isComposing) return
+  e.preventDefault()
+  void save()
+}
 const discard = () => workbench.discard(props.view.identity)
 
 const errorText = computed(() => {
@@ -31,7 +41,15 @@ const errorText = computed(() => {
 <template>
   <li class="rounded-card border px-3 py-2" :class="view.hasPendingEdit ? 'border-accent/60' : 'border-line'">
     <div class="flex min-h-7 items-center gap-2">
-      <p class="min-w-0 flex-1 truncate font-semibold" :title="view.cookie.name">{{ view.cookie.name }}</p>
+      <input
+        :value="view.withPendingEdit.name"
+        :aria-label="t('cookie.nameLabel')"
+        spellcheck="false"
+        autocomplete="off"
+        class="-mx-1 min-w-0 flex-1 truncate rounded px-1 font-semibold outline-none focus:bg-surface-muted focus:ring-1 focus:ring-accent"
+        @input="edit({ name: ($event.target as HTMLInputElement).value })"
+        @keydown.enter="onNameEnter"
+      />
       <template v-if="view.hasPendingEdit">
         <span class="shrink-0 text-[11px] text-accent-fg">● {{ t('cookie.unsaved') }}</span>
         <button
@@ -50,10 +68,32 @@ const errorText = computed(() => {
         </button>
       </template>
     </div>
-    <ValueEditor v-model="value" :label="t('cookie.valueLabel', { name: view.cookie.name })" class="mt-0.5" @submit="save" />
+    <ValueEditor
+      v-model="value"
+      :label="t('cookie.valueLabel', { name: view.withPendingEdit.name })"
+      class="mt-0.5"
+      @submit="save"
+    />
+    <p v-if="view.replacesCookie" class="mt-1 rounded bg-accent-soft px-2 py-1 text-[11px] text-accent-fg">
+      {{ t('cookie.replacesHint') }}
+    </p>
     <p v-if="errorText" class="mt-1 text-[11px] text-danger" role="alert">{{ errorText }}</p>
     <div class="mt-1.5 flex flex-wrap gap-1">
-      <AttributeTag v-for="tag in view.tags" :key="tag.kind" :tag="tag" />
+      <AttributeTag v-for="tag in view.tags" :key="tag.kind" :tag="tag" :aria-expanded="expanded" @click="expanded = true" />
+    </div>
+    <div v-if="expanded" class="mt-2 border-t border-dashed border-line pt-2">
+      <div class="mb-2 flex justify-end">
+        <button
+          type="button"
+          :title="t('action.collapse')"
+          :aria-label="t('action.collapse')"
+          class="grid size-6 place-items-center rounded-md border border-line text-fg-muted hover:bg-surface-muted"
+          @click="expanded = false"
+        >
+          <IconChevronUp class="size-3.5" />
+        </button>
+      </div>
+      <AttributeEditor :view="view" @edit="edit" @submit="save" />
     </div>
   </li>
 </template>

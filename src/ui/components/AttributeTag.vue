@@ -35,11 +35,12 @@ const hint = computed(() => {
 </script>
 
 <template>
-  <span
-    :title="hint"
-    class="inline-flex h-5 items-center rounded px-1.5 text-[11px]"
+  <button
+    type="button"
+    :title="hint ? `${hint}\n${t('tag.editHint')}` : t('tag.editHint')"
+    class="inline-flex h-5 items-center rounded px-1.5 text-[11px] hover:ring-1 hover:ring-accent/50 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
     :class="tag.emphasis ? 'bg-accent-soft text-accent-fg' : 'bg-tag text-tag-fg'"
   >
     {{ label }}
-  </span>
+  </button>
 </template>

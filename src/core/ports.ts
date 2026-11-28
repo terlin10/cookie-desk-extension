@@ -17,7 +17,11 @@ export interface CookieStore {
   getAll(query: PageCookieQuery): Promise<Cookie[]>
   /** 寫入（新增或覆蓋同一 Cookie 身分的）cookie；成功時回傳瀏覽器實際存下的內容。 */
   set(cookie: Cookie): Promise<WriteResult>
+  /** 依 Cookie 身分刪除 cookie。 */
+  remove(cookie: Cookie): Promise<RemoveResult>
 }
+
+export type RemoveResult = { ok: true } | { ok: false; reason: string | null }
 
 export interface StorageArea {
   get<T>(key: string): Promise<T | undefined>
