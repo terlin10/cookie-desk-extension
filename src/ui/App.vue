@@ -28,7 +28,7 @@ watchEffect(() => {
       <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: state.cookies.length }) }}</span>
     </header>
     <div
-      v-if="state.status === 'ready' && state.undo && !state.notice"
+      v-if="state.status === 'ready' && state.showUndoBanner && state.undo"
       class="mx-3 mt-2 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-[12px]"
     >
       <span class="min-w-0 flex-1 truncate">{{ t('undo.banner', { label: undoLabel(state.undo) }) }}</span>
@@ -51,6 +51,6 @@ watchEffect(() => {
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
 
-    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" :can-undo="state.undo !== null" />
+    <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" />
   </div>
 </template>

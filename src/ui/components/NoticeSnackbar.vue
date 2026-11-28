@@ -5,7 +5,7 @@ import { useOperationLabels } from '../labels'
 import { useWorkbench } from '../use-workbench'
 import UndoButton from './UndoButton.vue'
 
-const props = defineProps<{ notice: Notice | null; canUndo: boolean }>()
+const props = defineProps<{ notice: Notice | null }>()
 const { workbench } = useWorkbench()
 const { noticeText } = useOperationLabels()
 
@@ -38,7 +38,7 @@ onScopeDispose(() => clearTimeout(timer))
       >
         <span class="min-w-0 flex-1 truncate">{{ noticeText(notice) }}</span>
         <UndoButton
-          v-if="canUndo && (notice.kind === 'saved' || notice.kind === 'deleted')"
+          v-if="notice.undoable"
           class="border-surface/40 hover:bg-surface/10"
         />
       </div>

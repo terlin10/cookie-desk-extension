@@ -123,6 +123,93 @@ describe('Cookie 工作台：刪除與復原', () => {
 
     await wb.undo()
 
-    expect(ready(wb.getState()).notice).toMatchObject({ kind: 'undoFailed', label: { kind: 'delete', name: 'theme' } })
+    expect(ready(wb.getState()).notice).toMatchObject({
+      kind: 'undoFailed',
+      label: { kind: 'delete', name: 'theme' },
+      failed: 1,
+      total: 1,
+    })
+  })
+
+  it('寫入失敗的操作不會取代原本的復原', async () => {
+    const { wb, store, view } = setup([makeCookie({ name: 'theme' }), makeCookie({ name: 'lang', value: 'en' })])
+    await wb.load({ url: PAGE })
+    await wb.remove(view('theme').identity)
+    await wb.edit(view('lang').identity, { value: 'fr' })
+    store.rejectNextSet = 'nope'
+
+    await wb.save(view('lang').identity)
+
+    expect(ready(wb.getState()).undo).toEqual({ kind: 'delete', name: 'theme' })
+  })
+
+  it('只有作用的通知可以復原，snackbar 沒顯示時才出現復原橫幅', async () => {
+    const { wb, view } = setup([makeCookie({ name: 'theme' })])
+    await wb.load({ url: PAGE })
+    await wb.remove(view('theme').identity)
+    const state = ready(wb.getState())
+    expect(state.notice).toMatchObject({ undoable: true })
+    expect(state.showUndoBanner).toBe(false)
+
+    wb.dismissNotice(state.notice!.id)
+    expect(ready(wb.getState()).showUndoBanner).toBe(true)
+
+    await wb.undo()
+    expect(ready(wb.getState()).notice).toMatchObject({ undoable: false })
+  })
+
+  it('復原資訊只在同一個網站出現', async () => {
+    const storage = new FakeSettingsStorage()
+    const first = setup([makeCookie({ name: 'theme' })], storage)
+    await first.wb.load({ url: PAGE })
+    await first.wb.remove(first.view('theme').identity)
+
+    const elsewhere = setup([makeCookie({ name: 'x', domain: 'other.example.org' })], storage)
+    await elsewhere.wb.load({ url: 'https://other.example.org/' })
+    expect(ready(elsewhere.wb.getState()).undo).toBeNull()
+
+    const back = setup([], storage)
+    await back.wb.load({ url: PAGE })
+    expect(ready(back.wb.getState()).undo).toEqual({ kind: 'delete', name: 'theme' })
+  })
+
+  it('儲存寫入期間按下刪除，不會干擾這次儲存', async () => {
+    const { wb, store, view } = setup([makeCookie({ name: 'theme', value: 'light' })])
+    await wb.load({ url: PAGE })
+    const id = view('theme').identity
+    await wb.edit(id, { value: 'dark' })
+
+    await Promise.all([wb.save(id), wb.remove(id)])
+
+    expect(store.find('theme')?.value).toBe('dark')
+  })
+
+  it('復原改了 Cookie 身分的編輯後，不會殘留未儲存修改', async () => {
+    const storage = new FakeSettingsStorage()
+    const { wb, store, view } = setup([makeCookie({ name: 'theme', value: 'dark' })], storage)
+    await wb.load({ url: PAGE })
+    const id = view('theme').identity
+    await wb.edit(id, { name: 'color_theme' })
+    const saving = wb.save(id)
+    await wb.edit(id, { value: 'dim' })
+    await saving
+
+    await wb.undo()
+
+    const reopened = setup(store.cookies, storage)
+    await reopened.wb.load({ url: PAGE })
+    expect(Object.keys((await storage.session.get<Record<string, unknown>>('pendingEdits')) ?? {})).toEqual([])
+    expect(reopened.view('theme').hasPendingEdit).toBe(false)
+  })
+
+  it('復原後無法重新讀取清單時，顯示讀取錯誤', async () => {
+    const { wb, store, view } = setup([makeCookie({ name: 'theme' })])
+    await wb.load({ url: PAGE })
+    await wb.remove(view('theme').identity)
+    store.failNextGetAll = new Error('boom')
+
+    await wb.undo()
+
+    expect(wb.getState()).toEqual({ status: 'error', message: 'boom' })
   })
 })

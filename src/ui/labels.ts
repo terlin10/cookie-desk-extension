@@ -5,7 +5,7 @@ import { useI18n } from '../i18n'
 export function useOperationLabels() {
   const { t } = useI18n()
 
-  const undoLabel = (label: UndoLabel) => t(label.kind === 'edit' ? 'undo.edit' : 'undo.delete', { name: label.name })
+  const undoLabel = (label: UndoLabel) => t(`undo.${label.kind}`, { name: label.name })
 
   const noticeText = (notice: Notice) => {
     switch (notice.kind) {
@@ -16,7 +16,7 @@ export function useOperationLabels() {
       case 'undone':
         return t('notice.undone', { label: undoLabel(notice.label) })
       case 'undoFailed':
-        return t('notice.undoFailed', { label: undoLabel(notice.label) })
+        return t('notice.undoFailed', { label: undoLabel(notice.label), failed: notice.failed, total: notice.total })
     }
   }
 

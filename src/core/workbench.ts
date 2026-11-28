@@ -33,12 +33,12 @@ export interface CookieView {
   /** 預計寫入後的 Cookie 身分和清單上另一筆相同：儲存時會覆蓋那一筆 */
   overwritesExisting: boolean
   /** 最近一次儲存失敗的原因；再次編輯時清除 */
-  error: SaveError | null
+  error: WriteError | null
   tags: AttributeTag[]
 }
 
-/** rejected 的 reason 為 null 表示瀏覽器沒有說明原因，由介面顯示通用訊息。 */
-export type SaveError =
+/** 寫入或刪除失敗的原因；reason 為 null 表示瀏覽器沒有說明原因，由介面顯示通用訊息。 */
+export type WriteError =
   | { kind: 'validation'; rule: ValidationRule }
   | { kind: 'rejected'; reason: string | null }
   | { kind: 'deleteRejected'; reason: string | null }
@@ -48,13 +48,24 @@ export type WorkbenchState =
   | { status: 'loading' }
   | { status: 'restricted' }
   | { status: 'error'; message: string }
-  | { status: 'ready'; host: string; cookies: CookieView[]; notice: Notice | null; undo: UndoLabel | null }
+  | {
+      status: 'ready'
+      host: string
+      cookies: CookieView[]
+      notice: Notice | null
+      /** 目前網站可以復原的上一個操作 */
+      undo: UndoLabel | null
+      /** snackbar 沒有顯示、但還可以復原時，頂部顯示「上一個操作」橫幅 */
+      showUndoBanner: boolean
+    }
 
 /** 可以復原的上一個操作。 */
 export type UndoLabel = { kind: 'edit' | 'delete'; name: string }
 
 /** 復原所需的資訊：操作前受影響 cookie 的狀態，以及操作新建立的 cookie。 */
 interface UndoRecord {
+  /** 操作發生的網站；只在同一個網站提供復原 */
+  host: string
   label: UndoLabel
   before: Cookie[]
   created: Cookie[]
@@ -62,9 +73,9 @@ interface UndoRecord {
 
 /** 給 snackbar 顯示的一次性通知；id 每次遞增，讓介面能分辨新通知。 */
 export type Notice =
-  | { id: number; kind: 'saved' | 'deleted'; name: string }
-  | { id: number; kind: 'undone'; label: UndoLabel }
-  | { id: number; kind: 'undoFailed'; label: UndoLabel }
+  | { id: number; kind: 'saved' | 'deleted'; name: string; undoable: boolean }
+  | { id: number; kind: 'undone'; label: UndoLabel; undoable: false }
+  | { id: number; kind: 'undoFailed'; label: UndoLabel; failed: number; total: number; undoable: false }
 
 export interface Workbench {
   getState(): WorkbenchState
@@ -154,9 +165,10 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   let lastQuery: PageCookieQuery | null = null
   let cookies: Cookie[] = []
   const pending = new Map<string, CookiePatch>()
-  const errors = new Map<string, SaveError>()
-  const saving = new Set<string>()
-  let undo: UndoRecord | null = null
+  const errors = new Map<string, WriteError>()
+  /** 正在寫入或刪除的 cookie；同一筆不重複送出 */
+  const busy = new Set<string>()
+  let undoRecord: UndoRecord | null = null
   let notice: Notice | null = null
   let noticeSeq = 0
 
@@ -187,8 +199,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         }
       })
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
-    set({ status: 'ready', host, cookies: views, notice, undo: undo?.label ?? null })
+    const undo = currentUndo()
+    set({ status: 'ready', host, cookies: views, notice, undo: undo?.label ?? null, showUndoBanner: !!undo && !notice })
   }
+
+  const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
 
   const find = (identity: string) => cookies.find((c) => cookieIdentity(c) === identity)
 
@@ -201,7 +216,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
 
   /** 只保留一層復原：新的會寫入的操作取代舊的。存在 session 區，重新開啟 popup 後仍可復原。 */
   const recordUndo = async (record: UndoRecord | null) => {
-    undo = record
+    undoRecord = record
     await storage.session.set(UNDO_KEY, record).catch((e: unknown) => console.warn('無法保存復原資訊', e))
   }
 
@@ -231,7 +246,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         cookies = fromBrowser
         host = pageHostname
         lastQuery = query
-        undo = storedUndo ?? null
+        undoRecord = storedUndo ?? null
         errors.clear()
         pending.clear()
         for (const [identity, patch] of Object.entries(stored ?? {})) pending.set(identity, patch)
@@ -257,23 +272,35 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     async save(identity) {
       const base = find(identity)
       const patch = pending.get(identity)
-      if (!base || !patch || saving.has(identity)) return
+      if (!base || !patch || busy.has(identity)) return
       const submitted = applyPatch(base, patch)
       const rule = validateCookie(submitted, base)
       if (rule) {
         errors.set(identity, { kind: 'validation', rule })
         return render()
       }
-      saving.add(identity)
+      busy.add(identity)
       try {
+        // 寫入前先記錄復原資訊；寫入失敗時還原成原本的復原
+        const predicted = predictedIdentity(submitted)
+        const overwritten = predicted === identity ? undefined : find(predicted)
+        const previousUndo = undoRecord
+        const undoFor = (created: Cookie | null): UndoRecord => ({
+          host,
+          label: { kind: 'edit', name: base.name },
+          before: overwritten ? [base, overwritten] : [base],
+          created: created && cookieIdentity(created) !== identity && !find(cookieIdentity(created)) ? [created] : [],
+        })
+        await recordUndo(undoFor({ ...submitted, domain: storedDomain(submitted) }))
+
         const result = await cookieStore.set(submitted)
         if (!result.ok) {
+          await recordUndo(previousUndo)
           errors.set(identity, { kind: 'rejected', reason: result.reason })
           return render()
         }
         const savedIdentity = cookieIdentity(result.cookie)
-        const overwritten =
-          savedIdentity === identity ? undefined : cookies.find((c) => cookieIdentity(c) === savedIdentity)
+        if (savedIdentity !== predicted) await recordUndo(undoFor(result.cookie))
         // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
         const removed = savedIdentity === identity ? { ok: true as const } : await cookieStore.remove(base)
         // 清單：原本那筆換成新的（舊的刪除失敗則兩筆並存）；被新 cookie 覆蓋的另一筆移除
@@ -290,14 +317,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         if (latest) setPending(savedIdentity, result.cookie, latest)
         if (removed.ok) errors.delete(identity)
         else errors.set(identity, { kind: 'rejected', reason: removed.reason })
-        const before = overwritten ? [base, overwritten] : [base]
-        const created = before.some((c) => cookieIdentity(c) === savedIdentity) ? [] : [result.cookie]
-        await recordUndo({ label: { kind: 'edit', name: base.name }, before, created })
-        notice = { id: ++noticeSeq, kind: 'saved', name: result.cookie.name }
+        notice = { id: ++noticeSeq, kind: 'saved', name: result.cookie.name, undoable: true }
         render()
         await persistPending()
       } finally {
-        saving.delete(identity)
+        busy.delete(identity)
       }
     },
     async discard(identity) {
@@ -311,42 +335,59 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     },
     async remove(identity) {
       const target = find(identity)
-      if (!target) return
-      const removed = await cookieStore.remove(target)
-      if (!removed.ok) {
-        errors.set(identity, { kind: 'deleteRejected', reason: removed.reason })
-        return render()
+      if (!target || busy.has(identity)) return
+      busy.add(identity)
+      try {
+        const previousUndo = undoRecord
+        await recordUndo({ host, label: { kind: 'delete', name: target.name }, before: [target], created: [] })
+        const removed = await cookieStore.remove(target)
+        if (!removed.ok) {
+          await recordUndo(previousUndo)
+          errors.set(identity, { kind: 'deleteRejected', reason: removed.reason })
+          return render()
+        }
+        cookies = cookies.filter((c) => cookieIdentity(c) !== identity)
+        pending.delete(identity)
+        errors.delete(identity)
+        notice = { id: ++noticeSeq, kind: 'deleted', name: target.name, undoable: true }
+        render()
+        await persistPending()
+      } finally {
+        busy.delete(identity)
       }
-      cookies = cookies.filter((c) => cookieIdentity(c) !== identity)
-      pending.delete(identity)
-      errors.delete(identity)
-      await recordUndo({ label: { kind: 'delete', name: target.name }, before: [target], created: [] })
-      notice = { id: ++noticeSeq, kind: 'deleted', name: target.name }
-      render()
-      await persistPending()
     },
     async undo() {
-      const record = undo
+      const record = currentUndo()
       if (!record) return
       await recordUndo(null)
-      let failed = 0
       // 先寫回操作前的 cookie，再刪除操作新建立的（和改 Cookie 身分時的順序一致，避免遺失資料）
+      const restored = new Set(record.before.map(cookieIdentity))
+      const toRemove = record.created.filter((c) => !restored.has(cookieIdentity(c)))
+      let failed = 0
       for (const cookie of record.before) {
         if (!(await cookieStore.set(cookie)).ok) failed++
       }
-      const restored = new Set(record.before.map(cookieIdentity))
-      for (const cookie of record.created) {
-        if (restored.has(cookieIdentity(cookie))) continue
+      for (const cookie of toRemove) {
         if (!(await cookieStore.remove(cookie)).ok) failed++
       }
+      // 受影響的 cookie 已回到操作前的狀態，它們的未儲存修改與錯誤不再適用
+      for (const cookie of [...record.before, ...record.created]) {
+        pending.delete(cookieIdentity(cookie))
+        errors.delete(cookieIdentity(cookie))
+      }
+      await persistPending()
       if (lastQuery) {
         try {
           cookies = await cookieStore.getAll(lastQuery)
         } catch (e) {
-          console.warn('復原後無法重新讀取 cookie', e)
+          loaded = false
+          return set({ status: 'error', message: e instanceof Error ? e.message : String(e) })
         }
       }
-      notice = { id: ++noticeSeq, kind: failed ? 'undoFailed' : 'undone', label: record.label }
+      const total = record.before.length + toRemove.length
+      notice = failed
+        ? { id: ++noticeSeq, kind: 'undoFailed', label: record.label, failed, total, undoable: false }
+        : { id: ++noticeSeq, kind: 'undone', label: record.label, undoable: false }
       render()
     },
     dismissNotice(id) {
