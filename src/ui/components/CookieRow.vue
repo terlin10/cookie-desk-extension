@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import IconCheck from '~icons/lucide/check'
 import IconChevronUp from '~icons/lucide/chevron-up'
 import IconTrash from '~icons/lucide/trash-2'
@@ -25,6 +25,11 @@ const edit = (patch: CookiePatch) => void workbench.edit(props.view.identity, pa
 const save = () => workbench.save(props.view.identity)
 const setSession = (session: boolean) => void workbench.setSessionCookie(props.view.identity, session)
 const expanded = ref(false)
+const nameInput = ref<HTMLInputElement>()
+// 新增的 cookie 一出現就聚焦 name
+onMounted(() => {
+  if (props.view.isNew) nameInput.value?.focus()
+})
 const onNameEnter = submitOnEnter(() => void save())
 const discard = () => workbench.discard(props.view.identity)
 
@@ -41,7 +46,9 @@ const errorText = computed(() => {
   <li class="rounded-card border px-3 py-2" :class="view.hasPendingEdit ? 'border-accent/60' : 'border-line'">
     <div class="flex min-h-7 items-center gap-2">
       <input
+        ref="nameInput"
         :value="view.withPendingEdit.name"
+        :placeholder="t('cookie.namePlaceholder')"
         :aria-label="t('cookie.nameLabel')"
         spellcheck="false"
         autocomplete="off"
@@ -67,6 +74,7 @@ const errorText = computed(() => {
         </button>
       </template>
       <button
+        v-if="!view.isNew"
         type="button"
         :title="t('action.delete')"
         :aria-label="t('action.delete')"
@@ -79,6 +87,7 @@ const errorText = computed(() => {
     <ValueEditor
       v-model="value"
       :label="t('cookie.valueLabel', { name: view.withPendingEdit.name })"
+      :placeholder="t('cookie.valuePlaceholder')"
       class="mt-0.5"
       @submit="save"
     />

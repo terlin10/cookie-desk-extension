@@ -24,7 +24,7 @@ onScopeDispose(() => clearTimeout(timer))
 </script>
 
 <template>
-  <div class="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center" role="status" aria-live="polite">
+  <div class="pointer-events-none absolute inset-x-3 bottom-15 flex justify-center" role="status" aria-live="polite">
     <Transition
       enter-from-class="translate-y-2 opacity-0"
       leave-to-class="translate-y-2 opacity-0"

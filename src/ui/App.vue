@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { watchEffect } from 'vue'
+import { computed, watchEffect } from 'vue'
 import IconCookie from '~icons/lucide/cookie'
+import IconPlus from '~icons/lucide/plus'
 import IconShieldAlert from '~icons/lucide/shield-alert'
 import IconTriangleAlert from '~icons/lucide/triangle-alert'
 import { useI18n } from '../i18n'
@@ -11,13 +12,17 @@ import NoticeSnackbar from './components/NoticeSnackbar.vue'
 import UndoButton from './components/UndoButton.vue'
 import { useOperationLabels } from './labels'
 
-const { state } = useWorkbench()
+const { state, workbench } = useWorkbench()
 const { t, locale } = useI18n()
 const { undoLabel } = useOperationLabels()
+/** 已存在瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
+const savedCount = computed(() =>
+  state.value.status === 'ready' ? state.value.cookies.filter((v) => !v.isNew).length : 0,
+)
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
-  document.title = t('header.count', { count: state.value.status === 'ready' ? state.value.cookies.length : 0 })
+  document.title = t('header.count', { count: savedCount.value })
 })
 </script>
 
@@ -25,7 +30,7 @@ watchEffect(() => {
   <div class="relative flex h-full flex-col">
     <header v-if="state.status === 'ready'" class="flex items-center gap-2 border-b border-line px-3 py-2.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
-      <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: state.cookies.length }) }}</span>
+      <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: savedCount }) }}</span>
     </header>
     <div
       v-if="state.status === 'ready' && state.showUndoBanner && state.undo"
@@ -45,11 +50,21 @@ watchEffect(() => {
       <EmptyState v-else-if="state.status === 'ready' && state.cookies.length === 0" :title="t('empty.noCookies')">
         <IconCookie class="size-8" />
       </EmptyState>
-      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-2 pb-16">
+      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-2 pb-4">
         <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
       </ul>
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>
     </main>
+
+    <footer v-if="state.status === 'ready'" class="flex h-12 shrink-0 items-center gap-2 border-t border-line px-3">
+      <button
+        type="button"
+        class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-accent px-3 text-[12px] font-medium text-on-accent hover:bg-accent-hover"
+        @click="workbench.addCookie()"
+      >
+        <IconPlus class="size-4" />{{ t('action.addCookie') }}
+      </button>
+    </footer>
 
     <NoticeSnackbar v-if="state.status === 'ready'" :notice="state.notice" />
   </div>

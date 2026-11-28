@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onMounted, ref, watch } from 'vue'
 import { submitOnEnter } from '../keyboard'
 
-const props = defineProps<{ modelValue: string; label: string }>()
+const props = defineProps<{ modelValue: string; label: string; placeholder?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
 
 const LINE_HEIGHT = 18
@@ -24,7 +24,8 @@ function resize() {
   area.style.height = `${Math.min(area.scrollHeight, LINE_HEIGHT * MAX_LINES + PADDING_Y)}px`
 }
 
-watch([() => props.modelValue, focused], () => nextTick(resize), { immediate: true })
+watch([() => props.modelValue, focused], () => nextTick(resize))
+onMounted(resize)
 
 function onInput(e: Event) {
   emit('update:modelValue', (e.target as HTMLTextAreaElement).value)
@@ -42,6 +43,7 @@ const onEnter = submitOnEnter(() => emit('submit'))
     ref="el"
     :value="modelValue"
     :aria-label="label"
+    :placeholder="placeholder"
     :wrap="focused ? 'soft' : 'off'"
     rows="1"
     spellcheck="false"

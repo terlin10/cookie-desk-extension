@@ -9,6 +9,8 @@ export function useOperationLabels() {
 
   const noticeText = (notice: Notice) => {
     switch (notice.kind) {
+      case 'added':
+        return t('notice.added', { name: notice.name })
       case 'saved':
         return t('notice.saved', { name: notice.name })
       case 'deleted':
