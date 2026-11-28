@@ -10,6 +10,9 @@ export interface SearchCriteria {
   includeDomain: boolean
 }
 
+/** SearchCriteria 中的開關欄位 */
+export type SearchToggle = { [K in keyof SearchCriteria]: SearchCriteria[K] extends boolean ? K : never }[keyof SearchCriteria]
+
 export const EMPTY_SEARCH: SearchCriteria = {
   query: '',
   caseSensitive: false,
@@ -36,13 +39,15 @@ export function compileSearch(criteria: SearchCriteria): CompiledSearch {
   if (!criteria.query) return { kind: 'all' }
   const source = criteria.regex ? criteria.query : escapeRegExp(criteria.query)
   try {
-    return { kind: 'pattern', pattern: new RegExp(source, criteria.caseSensitive ? 'g' : 'gi'), criteria }
+    // u：以字元（而非 UTF-16 code unit）比對，符合片段不會切在 emoji 中間
+    const flags = criteria.caseSensitive ? 'gu' : 'giu'
+    return { kind: 'pattern', pattern: new RegExp(source, flags), criteria }
   } catch (e) {
     return { kind: 'invalid', message: e instanceof Error ? e.message : String(e) }
   }
 }
 
-function test(pattern: RegExp, text: string): boolean {
+function hasMatch(pattern: RegExp, text: string): boolean {
   pattern.lastIndex = 0
   return pattern.test(text)
 }
@@ -51,9 +56,9 @@ export function matchesCookie(search: CompiledSearch, c: Cookie): boolean {
   if (search.kind !== 'pattern') return true
   const { pattern, criteria } = search
   return (
-    test(pattern, c.name) ||
-    (criteria.includeValue && test(pattern, c.value)) ||
-    (criteria.includeDomain && test(pattern, c.domain))
+    hasMatch(pattern, c.name) ||
+    (criteria.includeValue && hasMatch(pattern, c.value)) ||
+    (criteria.includeDomain && hasMatch(pattern, c.domain))
   )
 }
 

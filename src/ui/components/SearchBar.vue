@@ -5,7 +5,7 @@ import IconCaseSensitive from '~icons/lucide/case-sensitive'
 import IconRegex from '~icons/lucide/regex'
 import IconSearch from '~icons/lucide/search'
 import IconTextCursorInput from '~icons/lucide/text-cursor-input'
-import type { SearchCriteria } from '../../core/search'
+import type { SearchCriteria, SearchToggle } from '../../core/search'
 import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages'
 import { useWorkbench } from '../use-workbench'
@@ -14,8 +14,7 @@ const props = defineProps<{ search: SearchCriteria; error: string | null }>()
 const { workbench } = useWorkbench()
 const { t } = useI18n()
 
-type Toggle = 'caseSensitive' | 'regex' | 'includeValue' | 'includeDomain'
-const TOGGLES: { key: Toggle; label: MessageKey; icon: Component }[] = [
+const TOGGLES: { key: SearchToggle; label: MessageKey; icon: Component }[] = [
   { key: 'caseSensitive', label: 'search.caseSensitive', icon: IconCaseSensitive },
   { key: 'regex', label: 'search.regex', icon: IconRegex },
   { key: 'includeValue', label: 'search.includeValue', icon: IconTextCursorInput },
@@ -56,7 +55,7 @@ const placeholder = computed(() =>
         :class="
           search[toggle.key]
             ? 'border-accent bg-accent text-on-accent'
-            : 'border-transparent text-fg-muted hover:border-line hover:bg-surface'
+            : 'border-line bg-surface text-fg-muted hover:text-fg'
         "
         @click="workbench.setSearch({ [toggle.key]: !search[toggle.key] })"
       >

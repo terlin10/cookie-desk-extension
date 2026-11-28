@@ -17,16 +17,17 @@ import { useOperationLabels } from './labels'
 const { state, workbench } = useWorkbench()
 const { t, locale } = useI18n()
 const { undoLabel } = useOperationLabels()
-const savedCount = computed(() => (state.value.status === 'ready' ? state.value.savedCount : 0))
 const countText = computed(() => {
   const s = state.value
-  if (s.status !== 'ready' || !s.search.query || s.searchError) return t('header.count', { count: savedCount.value })
-  return t('header.matched', { matched: s.matchedCount, count: s.savedCount })
+  if (s.status !== 'ready') return t('header.count', { count: 0 })
+  return s.filtering
+    ? t('header.matched', { matched: s.matchedCount, count: s.savedCount })
+    : t('header.count', { count: s.savedCount })
 })
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
-  document.title = t('header.count', { count: savedCount.value })
+  document.title = countText.value
 })
 </script>
 

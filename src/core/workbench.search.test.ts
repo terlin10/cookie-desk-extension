@@ -126,4 +126,35 @@ describe('Cookie 工作台：搜尋', () => {
 
     expect(names(wb)).toHaveLength(4)
   })
+
+  it('有未儲存修改的 cookie，改到不再符合時仍留在清單上', async () => {
+    const { wb, view } = setup(cookies())
+    await wb.load({ url: PAGE })
+    wb.setSearch({ query: 'dark', includeValue: true })
+
+    await wb.edit(view('Theme').identity, { value: 'light' })
+
+    expect(names(wb)).toEqual(['Theme'])
+  })
+
+  it('對外告知是否正在篩選（有搜尋字串且 regex 有效）', async () => {
+    const { wb } = setup(cookies())
+    await wb.load({ url: PAGE })
+    expect(ready(wb.getState()).filtering).toBe(false)
+
+    wb.setSearch({ query: 'se' })
+    expect(ready(wb.getState()).filtering).toBe(true)
+
+    wb.setSearch({ query: '(', regex: true })
+    expect(ready(wb.getState()).filtering).toBe(false)
+  })
+
+  it('以字元為單位標出符合片段（不會切壞 emoji）', async () => {
+    const { wb, view } = setup([makeCookie({ name: 'mood', value: '😀ok' })])
+    await wb.load({ url: PAGE })
+
+    wb.setSearch({ query: '.', regex: true, includeValue: true })
+
+    expect(view('mood').valueMatches[0]).toEqual({ start: 0, end: 2 })
+  })
 })

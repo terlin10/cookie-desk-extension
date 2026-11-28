@@ -63,6 +63,8 @@ export type WorkbenchState =
       /** 符合搜尋條件的 cookie 數量（不含還沒儲存的新 cookie） */
       matchedCount: number
       search: SearchCriteria
+      /** 正在依搜尋條件篩選（有搜尋字串且 regex 有效） */
+      filtering: boolean
       /** regex 寫錯時的錯誤訊息；此時清單不篩選 */
       searchError: string | null
       /** 目前網站可以復原的上一個操作 */
@@ -225,7 +227,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         withPendingEdit,
         hasPendingEdit: isNew || !!patch,
         isNew,
-        valueMatches: valueMatchRanges(compiled, withPendingEdit.value),
+        valueMatches: [],
         replacesCookie: !isNew && changesIdentity,
         overwritesExisting: changesIdentity && identities.has(predicted),
         error: errors.get(identity) ?? null,
@@ -234,8 +236,9 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     }
     const views = cookies
       .map((cookie) => toView(cookie, false))
-      // 以畫面上顯示的值（含未儲存修改）比對；還沒儲存的新 cookie 一律顯示
-      .filter((view) => matchesCookie(compiled, view.withPendingEdit))
+      // 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合就顯示，編輯中的 cookie 不會因為改了內容而消失
+      .filter((view) => matchesCookie(compiled, view.cookie) || matchesCookie(compiled, view.withPendingEdit))
+      .map((view) => ({ ...view, valueMatches: valueMatchRanges(compiled, view.withPendingEdit.value) }))
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
     const undo = currentUndo()
     const matchedCount = views.length
@@ -247,6 +250,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       savedCount: cookies.length,
       matchedCount,
       search,
+      filtering: compiled.kind === 'pattern',
       searchError: compiled.kind === 'invalid' ? compiled.message : null,
       notice,
       undo: undo?.label ?? null,
