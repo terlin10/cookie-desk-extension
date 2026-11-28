@@ -13,6 +13,7 @@
   --accent-text: #5b5bd6;
   --accent-soft: rgb(91 91 214 / 0.1);
   --on-accent: #ffffff;
+  --highlight: #fde68a;
   --tag: #f4f4f5;
   --tag-text: #52525b;
   --danger: #dc2626;
@@ -31,6 +32,7 @@
     --accent-text: #a5a5f5;
     --accent-soft: rgb(110 110 230 / 0.15);
     --on-accent: #ffffff;
+    --highlight: #854d0e;
     --tag: #27272a;
     --tag-text: #a1a1aa;
     --danger: #f87171;
@@ -48,6 +50,7 @@
   --color-accent-fg: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent: var(--on-accent);
+  --color-highlight: var(--highlight);
   --color-tag: var(--tag);
   --color-tag-fg: var(--tag-text);
   --color-danger: var(--danger);

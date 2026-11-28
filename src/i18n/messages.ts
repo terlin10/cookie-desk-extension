@@ -4,6 +4,16 @@ export type Message = string | PluralMessage
 
 export const zhTW = {
   'header.count': '{count} 筆 cookie',
+  'header.matched': '{matched} / {count} 筆 cookie',
+  'search.label': '搜尋 cookie',
+  'search.placeholderName': '搜尋 name…',
+  'search.placeholderMore': '搜尋 name、value 或 domain…',
+  'search.caseSensitive': '大小寫敏感',
+  'search.regex': 'Regex',
+  'search.includeValue': '一併比對 value',
+  'search.includeDomain': '一併比對 domain',
+  'search.invalid': 'Regex 錯誤：{message}',
+  'search.noMatches': '沒有符合的 cookie',
   'status.loading': '讀取中…',
   'status.error': '讀取 cookie 失敗：{message}',
   'empty.restricted.title': '此頁面無法存取 cookie',
@@ -70,6 +80,16 @@ export type Messages = Record<MessageKey, Message>
 
 export const en: Messages = {
   'header.count': { one: '{count} cookie', other: '{count} cookies' },
+  'header.matched': { one: '{matched} of {count} cookie', other: '{matched} of {count} cookies' },
+  'search.label': 'Search cookies',
+  'search.placeholderName': 'Search names…',
+  'search.placeholderMore': 'Search names, values or domains…',
+  'search.caseSensitive': 'Match case',
+  'search.regex': 'Regex',
+  'search.includeValue': 'Also match values',
+  'search.includeDomain': 'Also match domains',
+  'search.invalid': 'Invalid regex: {message}',
+  'search.noMatches': 'No matching cookies',
   'status.loading': 'Loading…',
   'status.error': 'Failed to read cookies: {message}',
   'empty.restricted.title': 'Cookies are not accessible on this page',

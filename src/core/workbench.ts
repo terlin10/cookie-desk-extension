@@ -1,6 +1,7 @@
 import { cookieIdentity, cookieSize, effectiveSameSite, storedDomain, type Cookie, type SameSiteChoice } from './cookie'
 import { describeExpiry, type Expiry } from './expiry'
 import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './ports'
+import { compileSearch, EMPTY_SEARCH, matchesCookie, valueMatchRanges, type MatchRange, type SearchCriteria } from './search'
 import { validateCookie, type ValidationRule } from './validation'
 
 /** 屬性 tag：以資料描述，文字由介面依語言產生。emphasis 表示用強調色的旗標。 */
@@ -30,6 +31,8 @@ export interface CookieView {
   hasPendingEdit: boolean
   /** 未儲存修改會改變 Cookie 身分：儲存時會刪除原 cookie，並以新 cookie 取代 */
   replacesCookie: boolean
+  /** 搜尋比對到的 value 片段（只在比對 value 時有值） */
+  valueMatches: MatchRange[]
   /** 還沒儲存過的新 cookie（identity 為 NEW_COOKIE_ID） */
   isNew: boolean
   /** 預計寫入後的 Cookie 身分和清單上另一筆相同：儲存時會覆蓋那一筆 */
@@ -57,6 +60,11 @@ export type WorkbenchState =
       notice: Notice | null
       /** 瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
       savedCount: number
+      /** 符合搜尋條件的 cookie 數量（不含還沒儲存的新 cookie） */
+      matchedCount: number
+      search: SearchCriteria
+      /** regex 寫錯時的錯誤訊息；此時清單不篩選 */
+      searchError: string | null
       /** 目前網站可以復原的上一個操作 */
       undo: UndoLabel | null
       /** snackbar 沒有顯示、但還可以復原時，頂部顯示「上一個操作」橫幅 */
@@ -95,6 +103,8 @@ export interface Workbench {
   setSessionCookie(identity: string, session: boolean): Promise<void>
   /** 刪除 cookie。 */
   remove(identity: string): Promise<void>
+  /** 更新搜尋條件；只傳要改的欄位。 */
+  setSearch(criteria: Partial<SearchCriteria>): void
   /** 在清單頂部加入一筆套用預設值的新 cookie；同一時間最多一筆。 */
   addCookie(): Promise<void>
   /** 復原上一個會寫入的操作；復原本身不能再被復原。 */
@@ -190,6 +200,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const busy = new Set<string>()
   let undoRecord: UndoRecord | null = null
   let notice: Notice | null = null
+  let search: SearchCriteria = EMPTY_SEARCH
   let noticeSeq = 0
 
   const set = (next: WorkbenchState) => {
@@ -200,6 +211,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const render = () => {
     if (!loaded) return
     const now = clock.now()
+    const compiled = compileSearch(search)
     const identities = new Set(cookies.map(cookieIdentity))
     const toView = (cookie: Cookie, isNew: boolean): CookieView => {
       const identity = isNew ? NEW_COOKIE_ID : cookieIdentity(cookie)
@@ -213,6 +225,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         withPendingEdit,
         hasPendingEdit: isNew || !!patch,
         isNew,
+        valueMatches: valueMatchRanges(compiled, withPendingEdit.value),
         replacesCookie: !isNew && changesIdentity,
         overwritesExisting: changesIdentity && identities.has(predicted),
         error: errors.get(identity) ?? null,
@@ -221,10 +234,24 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     }
     const views = cookies
       .map((cookie) => toView(cookie, false))
+      // 以畫面上顯示的值（含未儲存修改）比對；還沒儲存的新 cookie 一律顯示
+      .filter((view) => matchesCookie(compiled, view.withPendingEdit))
       .sort((a, b) => a.cookie.name.localeCompare(b.cookie.name))
-    if (newCookie) views.unshift(toView(newCookie, true))
     const undo = currentUndo()
-    set({ status: 'ready', host, cookies: views, savedCount: cookies.length, notice, undo: undo?.label ?? null, showUndoBanner: !!undo && !notice })
+    const matchedCount = views.length
+    if (newCookie) views.unshift(toView(newCookie, true))
+    set({
+      status: 'ready',
+      host,
+      cookies: views,
+      savedCount: cookies.length,
+      matchedCount,
+      search,
+      searchError: compiled.kind === 'invalid' ? compiled.message : null,
+      notice,
+      undo: undo?.label ?? null,
+      showUndoBanner: !!undo && !notice,
+    })
   }
 
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
@@ -437,6 +464,10 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       notice = failed
         ? { id: ++noticeSeq, kind: 'undoFailed', label: record.label, failed, total, undoable: false }
         : { id: ++noticeSeq, kind: 'undone', label: record.label, undoable: false }
+      render()
+    },
+    setSearch(criteria) {
+      search = { ...search, ...criteria }
       render()
     },
     async addCookie() {

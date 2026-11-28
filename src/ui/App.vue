@@ -9,6 +9,8 @@ import { useWorkbench } from './use-workbench'
 import CookieRow from './components/CookieRow.vue'
 import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
+import SearchBar from './components/SearchBar.vue'
+import IconSearchX from '~icons/lucide/search-x'
 import UndoButton from './components/UndoButton.vue'
 import { useOperationLabels } from './labels'
 
@@ -16,6 +18,11 @@ const { state, workbench } = useWorkbench()
 const { t, locale } = useI18n()
 const { undoLabel } = useOperationLabels()
 const savedCount = computed(() => (state.value.status === 'ready' ? state.value.savedCount : 0))
+const countText = computed(() => {
+  const s = state.value
+  if (s.status !== 'ready' || !s.search.query || s.searchError) return t('header.count', { count: savedCount.value })
+  return t('header.matched', { matched: s.matchedCount, count: s.savedCount })
+})
 
 watchEffect(() => {
   document.documentElement.lang = locale.value
@@ -27,8 +34,9 @@ watchEffect(() => {
   <div class="relative flex h-full flex-col">
     <header v-if="state.status === 'ready'" class="flex items-center gap-2 border-b border-line px-3 py-2.5">
       <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
-      <span class="shrink-0 text-[12px] text-fg-muted">{{ t('header.count', { count: savedCount }) }}</span>
+      <span class="shrink-0 text-[12px] text-fg-muted">{{ countText }}</span>
     </header>
+    <SearchBar v-if="state.status === 'ready'" :search="state.search" :error="state.searchError" />
     <div
       v-if="state.status === 'ready' && state.showUndoBanner && state.undo"
       class="mx-3 mt-2 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-[12px]"
@@ -44,10 +52,13 @@ watchEffect(() => {
       <EmptyState v-else-if="state.status === 'error'" :title="t('status.error', { message: state.message })">
         <IconTriangleAlert class="size-8 text-danger" />
       </EmptyState>
-      <EmptyState v-else-if="state.status === 'ready' && state.cookies.length === 0" :title="t('empty.noCookies')">
+      <EmptyState v-else-if="state.status === 'ready' && state.savedCount === 0 && state.cookies.length === 0" :title="t('empty.noCookies')">
         <IconCookie class="size-8" />
       </EmptyState>
-      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-2 pb-4">
+      <EmptyState v-else-if="state.status === 'ready' && state.cookies.length === 0" :title="t('search.noMatches')">
+        <IconSearchX class="size-8" />
+      </EmptyState>
+      <ul v-else-if="state.status === 'ready'" class="space-y-1.5 px-3 pt-1 pb-4">
         <CookieRow v-for="view in state.cookies" :key="view.identity" :view="view" />
       </ul>
       <p v-else class="py-10 text-center text-fg-muted" role="status">{{ t('status.loading') }}</p>

@@ -9,6 +9,7 @@ import { useI18n } from '../../i18n'
 import { useWorkbench } from '../use-workbench'
 import AttributeEditor from './AttributeEditor.vue'
 import AttributeTag from './AttributeTag.vue'
+import MatchHighlight from './MatchHighlight.vue'
 import { submitOnEnter } from '../keyboard'
 import ValueEditor from './ValueEditor.vue'
 
@@ -89,6 +90,12 @@ const errorText = computed(() => {
       :placeholder="t('cookie.valuePlaceholder')"
       class="mt-0.5"
       @submit="save"
+    />
+    <MatchHighlight
+      v-if="view.valueMatches.length"
+      :text="view.withPendingEdit.value"
+      :ranges="view.valueMatches"
+      class="mt-0.5"
     />
     <p v-if="view.replacesCookie" class="mt-1 rounded bg-accent-soft px-2 py-1 text-[11px] text-accent-fg">
       {{ t('cookie.replacesHint') }}
