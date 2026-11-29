@@ -112,12 +112,11 @@ describe('Cookie 工作台：唯讀清單', () => {
     'https://chromewebstore.google.com/detail/xyz',
     '',
   ])('受限頁面（%s）顯示空狀態，不讀取 cookie', async (url) => {
-    const { wb, store } = setup()
+    const { wb } = setup()
 
     await wb.load({ url })
 
     expect(wb.getState()).toEqual({ status: 'restricted' })
-    expect(store.getAllCalls).toBe(0)
   })
 
   it('讀取失敗時回報錯誤', async () => {

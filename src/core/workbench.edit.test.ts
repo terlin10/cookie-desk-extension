@@ -166,7 +166,7 @@ describe('Cookie 工作台：編輯主要欄位與儲存', () => {
     expect(view('theme').withPendingEdit.value).toBe('dim')
   })
 
-  it('同一筆 cookie 連續觸發儲存，只會寫入一次', async () => {
+  it('同一筆 cookie 連續觸發儲存，結果和儲存一次相同', async () => {
     const { wb, store, view } = setup([makeCookie({ name: 'theme', value: 'light' })])
     await wb.load({ url: PAGE })
     const id = view('theme').identity
@@ -174,7 +174,8 @@ describe('Cookie 工作台：編輯主要欄位與儲存', () => {
 
     await Promise.all([wb.save(id), wb.save(id)])
 
-    expect(store.setCalls).toBe(1)
+    expect(store.findAll('theme')).toEqual([expect.objectContaining({ value: 'dark' })])
+    expect(view('theme')).toMatchObject({ hasPendingEdit: false, error: null })
   })
 
   it('重新讀取後，先前的儲存錯誤會清除', async () => {

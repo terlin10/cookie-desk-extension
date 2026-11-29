@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# 由 package.json 的 prepare 設定 core.hooksPath 啟用
+exec pnpm check

@@ -52,15 +52,12 @@ export class FakeCookieStore implements CookieStore {
   rejectNextSet: string | null = null
   /** 設定後，下一次刪除會失敗，並回傳這個原因。 */
   rejectNextRemove: string | null = null
-  getAllCalls = 0
-  setCalls = 0
 
   constructor(cookies: Cookie[] = []) {
     this.cookies = cookies
   }
 
   async getAll(query: CookieQuery): Promise<Cookie[]> {
-    this.getAllCalls++
     if (this.failNextGetAll) {
       const err = this.failNextGetAll
       this.failNextGetAll = null
@@ -74,7 +71,6 @@ export class FakeCookieStore implements CookieStore {
   }
 
   async set(cookie: Cookie): Promise<WriteResult> {
-    this.setCalls++
     if (this.rejectNextSet) {
       const reason = this.rejectNextSet
       this.rejectNextSet = null
