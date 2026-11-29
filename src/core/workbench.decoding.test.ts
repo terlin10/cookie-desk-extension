@@ -20,10 +20,9 @@ describe('Cookie 工作台：值解碼', () => {
       header: '{\n  "alg": "HS256",\n  "typ": "JWT"\n}',
       payload: '{\n  "sub": "42",\n  "iat": 1795863600,\n  "exp": 1795874400\n}',
       times: [
-        { claim: 'exp', at: NOW + 2 * 3_600_000, relative: { value: 2, unit: 'hour' } },
-        { claim: 'iat', at: NOW - 3_600_000, relative: { value: -1, unit: 'hour' } },
+        { claim: 'exp', at: NOW + 2 * 3_600_000, relative: { value: 2, unit: 'hour' }, expired: false },
+        { claim: 'iat', at: NOW - 3_600_000, relative: { value: -1, unit: 'hour' }, expired: false },
       ],
-      expired: false,
     })
     expect(v.tags[0]).toEqual({ kind: 'format', format: 'jwt', emphasis: false })
   })
@@ -68,6 +67,7 @@ describe('Cookie 工作台：值解碼', () => {
     ['Base64 解碼後含控制字元', 'AQID'],
     ['純量 JSON', 'true'],
     ['三段但 header 沒有 alg', 'eyJ0eXAiOiJKV1QifQ.eyJzdWIiOiI0MiJ9.sig'],
+    ['三段但簽章不是 base64url', 'eyJhbGciOiJub25lIn0.eyJleHAiOjE3OTU4NjM2MDB9.a+b/c'],
   ])('%s無法解碼，也沒有格式 tag', async (_, value) => {
     const v = await viewOf(value)
 
@@ -90,8 +90,7 @@ describe('Cookie 工作台：值解碼', () => {
 
     expect(v.decoding).toMatchObject({
       format: 'jwt',
-      times: [{ claim: 'exp', at: NOW - 3_600_000, relative: { value: -1, unit: 'hour' } }],
-      expired: true,
+      times: [{ claim: 'exp', at: NOW - 3_600_000, relative: { value: -1, unit: 'hour' }, expired: true }],
     })
   })
 })

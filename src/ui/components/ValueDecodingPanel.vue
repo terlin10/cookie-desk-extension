@@ -22,10 +22,8 @@ const block =
           <li v-for="time in decoding.times" :key="time.claim" class="flex flex-wrap items-baseline gap-x-2">
             <span class="w-7 font-mono text-fg-muted">{{ time.claim }}</span>
             <span>{{ formatDateTime(time.at) }}</span>
-            <span :class="time.claim === 'exp' && decoding.expired ? 'text-danger' : 'text-fg-muted'">
-              {{ formatRelative(time.relative) }}<template v-if="time.claim === 'exp' && decoding.expired">
-                · {{ t('decode.expired') }}</template
-              >
+            <span :class="time.expired ? 'text-danger' : 'text-fg-muted'">
+              {{ formatRelative(time.relative) }}<template v-if="time.expired"> · {{ t('decode.expired') }}</template>
             </span>
           </li>
         </ul>
