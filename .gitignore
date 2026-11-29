@@ -7,3 +7,8 @@ coverage/
 .env
 .env.*
 web-ext.config.ts
+
+# 內部開發文件：只留在本機，不公開
+.scratch/
+CLAUDE.md
+docs/agents/

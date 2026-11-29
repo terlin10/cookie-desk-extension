@@ -75,6 +75,3 @@ src/
 
 - [`GLOSSARY.md`](GLOSSARY.md)：用語。
 - [`CODING_STANDARDS.md`](CODING_STANDARDS.md)：程式碼規範與 review 標準。
-- [`docs/agents/core-modules.md`](docs/agents/core-modules.md)：core 各模組的分工。
-- [`docs/agents/workflow.md`](docs/agents/workflow.md)：從開工到合併的工作流程。
-- [`.scratch/cookie-desk/`](.scratch/cookie-desk/)：規格（`spec.md`）與各 ticket，每張 ticket 的 Comments 記錄了實作決定和已知限制。

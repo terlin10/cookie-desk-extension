@@ -39,7 +39,7 @@ const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-/** Cookie 工作台：不依賴 Vue 的狀態與流程核心。模組分工見 docs/agents/core-modules.md。 */
+/** Cookie 工作台：不依賴 Vue 的狀態與流程核心，協調 src/core/ 各模組完成每個指令。 */
 export function createWorkbench({ cookieStore, clock, storage, browserLanguage }: WorkbenchDeps): Workbench {
   const preferences = createPreferences(storage.sync, browserLanguage)
   const session = createSessionState(storage.session)
