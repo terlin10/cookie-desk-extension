@@ -1,0 +1,18 @@
+<!-- 128px（Chrome Web Store、安裝畫面）：依 Chrome 規格，96px 圖案、四周留 16px 透明邊 -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <mask id="bite">
+      <rect width="128" height="128" fill="#fff" />
+      <circle cx="88" cy="40" r="14" fill="#000" />
+      <circle cx="96" cy="60" r="7" fill="#000" />
+    </mask>
+  </defs>
+  <rect x="16" y="16" width="96" height="96" rx="22" fill="#5b5bd6" />
+  <circle cx="62" cy="66" r="32" fill="#fff" mask="url(#bite)" />
+  <g fill="#5b5bd6">
+    <circle cx="50" cy="56" r="5" />
+    <circle cx="68" cy="60" r="3.5" />
+    <circle cx="72" cy="80" r="5" />
+    <circle cx="50" cy="80" r="4" />
+  </g>
+</svg>
