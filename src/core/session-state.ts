@@ -56,7 +56,7 @@ export function createSessionState(area: StorageArea) {
         search: search?.host === host ? search.criteria : EMPTY_SEARCH,
       }
     },
-    savePending: (pending: Map<string, CookiePatch>) => save(KEYS.pending, Object.fromEntries(pending)),
+    savePending: (pending: ReadonlyMap<string, CookiePatch>) => save(KEYS.pending, Object.fromEntries(pending)),
     saveUndo: (record: UndoRecord | null) => save(KEYS.undo, record),
     saveNewCookie: (host: string, cookie: Cookie | null) => save(KEYS.newCookie, cookie ? { host, cookie } : null),
     saveFrozen: (frozen: FrozenResults | null) => save(KEYS.frozen, frozen),
