@@ -2,7 +2,6 @@ import { cookieIdentity, storedDomain, type Cookie } from '../cookie'
 import { DEFAULT_STORE_ID, matchesQuery } from '../cookie-query'
 import type { Clock, CookieChange, CookieStore, CookieQuery, RemoveResult, SettingsStorage, StorageArea, WriteResult } from '../ports'
 
-export { DEFAULT_STORE_ID }
 
 /** 建立測試用 cookie，只需要指定和情境有關的欄位。 */
 export function makeCookie(overrides: Partial<Cookie> & Pick<Cookie, 'name'>): Cookie {
@@ -30,11 +29,13 @@ export class FakeCookieStore implements CookieStore {
   /** 設定後，下一次刪除會失敗，並回傳這個原因。 */
   rejectNextRemove: string | null = null
   /**
-   * 擴充功能自己寫入時，變更事件什麼時候送達：immediate 是寫入的 Promise resolve 之前，
-   * late 是之後（下一個 macrotask）。Chrome 不保證兩者的先後。
+   * 擴充功能自己寫入時，變更事件什麼時候送達：immediate 是寫入的 Promise resolve 之前；
+   * late 是之後，在下一次寫入開始時或下一個 macrotask 送達（逐筆寫入時會落在兩筆之間）。
+   * Chrome 不保證事件和寫入結果的先後。
    */
   ownWriteEvents: 'immediate' | 'late' = 'late'
   private listeners = new Set<(change: CookieChange) => void>()
+  private lateEvents: CookieChange[] = []
   private paused: Promise<void> | null = null
 
   constructor(cookies: Cookie[] = []) {
@@ -73,8 +74,15 @@ export class FakeCookieStore implements CookieStore {
   }
 
   private emitOwn(change: CookieChange) {
-    if (this.ownWriteEvents === 'immediate') this.emit(change)
-    else setTimeout(() => this.emit(change), 0)
+    if (this.ownWriteEvents === 'immediate') return this.emit(change)
+    this.lateEvents.push(change)
+    setTimeout(() => this.flushLateEvents(), 0)
+  }
+
+  private flushLateEvents() {
+    const events = this.lateEvents
+    this.lateEvents = []
+    events.forEach((e) => this.emit(e))
   }
 
   /** 存入瀏覽器（同一 Cookie 身分覆蓋），回傳存下的內容。 */
@@ -107,6 +115,7 @@ export class FakeCookieStore implements CookieStore {
   }
 
   async set(cookie: Cookie): Promise<WriteResult> {
+    this.flushLateEvents()
     if (this.rejectNextSet) {
       const reason = this.rejectNextSet
       this.rejectNextSet = null
@@ -118,6 +127,7 @@ export class FakeCookieStore implements CookieStore {
   }
 
   async remove(cookie: Cookie): Promise<RemoveResult> {
+    this.flushLateEvents()
     if (this.rejectNextRemove) {
       const reason = this.rejectNextRemove
       this.rejectNextRemove = null

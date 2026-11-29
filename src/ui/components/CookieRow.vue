@@ -125,7 +125,7 @@ const errorText = computed(() => {
       {{ t('cookie.overwritesHint', { name: view.withPendingEdit.name }) }}
     </p>
     <div
-      v-if="view.siteUpdated"
+      v-if="view.siteChange === 'updated'"
       class="mt-1 flex items-center gap-2 rounded bg-accent-soft px-2 py-1 text-[11px] text-accent-fg"
       role="status"
     >
@@ -133,11 +133,14 @@ const errorText = computed(() => {
       <button
         type="button"
         class="inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-accent/40 bg-surface px-2 hover:bg-surface-muted"
-        @click="workbench.loadLatest(view.identity)"
+        @click="discard"
       >
         <IconRefreshCw class="size-3" />{{ t('action.loadLatest') }}
       </button>
     </div>
+    <p v-if="view.siteChange === 'removed'" class="mt-1 rounded bg-accent-soft px-2 py-1 text-[11px] text-accent-fg" role="status">
+      {{ t('cookie.siteRemoved') }}
+    </p>
     <p v-if="errorText" class="mt-1 text-[11px] text-danger" role="alert">{{ errorText }}</p>
     <div class="mt-1.5 flex flex-wrap gap-1">
       <AttributeTag v-for="tag in view.tags" :key="tag.kind" :tag="tag" :aria-expanded="expanded" @click="expanded = true" />

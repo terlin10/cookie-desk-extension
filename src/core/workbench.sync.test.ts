@@ -13,7 +13,7 @@ describe('Cookie 工作台：網站同步', () => {
 
     store.siteSet(makeCookie({ name: 'theme', value: 'dark' }))
 
-    expect(view('theme')).toMatchObject({ cookie: { value: 'dark' }, hasPendingEdit: false, siteUpdated: false })
+    expect(view('theme')).toMatchObject({ cookie: { value: 'dark' }, hasPendingEdit: false, siteChange: null })
   })
 
   it('網站新增範圍內的 cookie 會出現在清單上，範圍外的不會', async () => {
@@ -59,19 +59,19 @@ describe('Cookie 工作台：網站同步', () => {
       cookie: { value: 'dark' },
       withPendingEdit: { value: 'mine' },
       hasPendingEdit: true,
-      siteUpdated: true,
+      siteChange: 'updated',
     })
   })
 
-  it('載入最新值後，標記和修改內容都清除', async () => {
+  it('載入最新值（捨棄）後，標記和修改內容都清除', async () => {
     const { wb, store, view } = setup([makeCookie({ name: 'theme', value: 'light' })])
     await wb.load({ url: PAGE })
     await wb.edit(view('theme').identity, { value: 'mine' })
     store.siteSet(makeCookie({ name: 'theme', value: 'dark' }))
 
-    await wb.loadLatest(view('theme').identity)
+    await wb.discard(view('theme').identity)
 
-    expect(view('theme')).toMatchObject({ withPendingEdit: { value: 'dark' }, hasPendingEdit: false, siteUpdated: false })
+    expect(view('theme')).toMatchObject({ withPendingEdit: { value: 'dark' }, hasPendingEdit: false, siteChange: null })
   })
 
   it('網站更新後直接儲存：用自己的版本覆蓋，標記清除', async () => {
@@ -84,7 +84,7 @@ describe('Cookie 工作台：網站同步', () => {
     await flushEvents()
 
     expect(store.find('theme')?.value).toBe('mine')
-    expect(view('theme')).toMatchObject({ cookie: { value: 'mine' }, hasPendingEdit: false, siteUpdated: false })
+    expect(view('theme')).toMatchObject({ cookie: { value: 'mine' }, hasPendingEdit: false, siteChange: null })
   })
 
   it.each(['immediate', 'late'] as const)('擴充功能自己儲存後，不會出現標記（事件 %s 送達）', async (timing) => {
@@ -101,8 +101,8 @@ describe('Cookie 工作台：網站同步', () => {
     await flushEvents()
 
     expect(listOf(wb)).toEqual(['locale', 'theme'])
-    expect(view('theme')).toMatchObject({ cookie: { value: 'dark' }, withPendingEdit: { value: 'dim' }, siteUpdated: false })
-    expect(view('locale').siteUpdated).toBe(false)
+    expect(view('theme')).toMatchObject({ cookie: { value: 'dark' }, withPendingEdit: { value: 'dim' }, siteChange: null })
+    expect(view('locale').siteChange).toBeNull()
   })
 
   it('讀取期間擴充功能自己寫入了 cookie，讀取完成後清單仍反映寫入結果', async () => {
@@ -120,5 +120,73 @@ describe('Cookie 工作台：網站同步', () => {
     await flushEvents()
 
     expect(listOf(wb)).toEqual(['color_theme'])
+  })
+
+  it('網站刪除了有未儲存修改的 cookie：留在清單上並標示，儲存會重新建立', async () => {
+    const theme = makeCookie({ name: 'theme', value: 'light' })
+    const { wb, store, view } = setup([theme, makeCookie({ name: 'a' })])
+    await wb.load({ url: PAGE })
+    await wb.edit(view('theme').identity, { value: 'mine' })
+
+    store.siteRemove(theme)
+
+    expect(view('theme')).toMatchObject({ withPendingEdit: { value: 'mine' }, siteChange: 'removed' })
+    expect(ready(wb.getState()).savedCount).toBe(1)
+
+    await wb.save(view('theme').identity)
+    await flushEvents()
+
+    expect(store.find('theme')?.value).toBe('mine')
+    expect(view('theme')).toMatchObject({ hasPendingEdit: false, siteChange: null })
+    expect(ready(wb.getState()).savedCount).toBe(2)
+  })
+
+  it('網站刪除了有未儲存修改的 cookie 後捨棄修改，這一筆從清單移除', async () => {
+    const theme = makeCookie({ name: 'theme', value: 'light' })
+    const { wb, store, view } = setup([theme, makeCookie({ name: 'a' })])
+    await wb.load({ url: PAGE })
+    await wb.edit(view('theme').identity, { value: 'mine' })
+    store.siteRemove(theme)
+
+    await wb.discard(view('theme').identity)
+
+    expect(listOf(wb)).toEqual(['a'])
+  })
+
+  it.each(['immediate', 'late'] as const)('搜尋取代與復原逐筆寫入時，不會出現標記（事件 %s 送達）', async (timing) => {
+    const { wb, store, view } = setup([
+      makeCookie({ name: 'token_a', value: '1' }),
+      makeCookie({ name: 'token_b', value: '2' }),
+      makeCookie({ name: 'token_c', value: '3' }),
+    ])
+    store.ownWriteEvents = timing
+    await wb.load({ url: PAGE })
+    await wb.edit(view('token_a').identity, { httpOnly: true })
+    wb.setSearch({ query: 'token' })
+    wb.setReplaceValue('X')
+
+    await wb.replaceAll()
+    await flushEvents()
+    expect(ready(wb.getState()).cookies.map((v) => v.siteChange)).toEqual([null, null, null])
+
+    await wb.undo()
+    await flushEvents()
+    expect(ready(wb.getState()).cookies.map((v) => [v.cookie.value, v.siteChange])).toEqual([
+      ['1', null],
+      ['2', null],
+      ['3', null],
+    ])
+  })
+
+  it('載入期間網站新增了 cookie，載入完成後清單包含它', async () => {
+    const { wb, store } = setup([makeCookie({ name: 'a' })])
+    const release = store.pauseGetAll()
+    const loading = wb.load({ url: PAGE })
+
+    store.siteSet(makeCookie({ name: 'added' }))
+    release()
+    await loading
+
+    expect(listOf(wb)).toEqual(['a', 'added'])
   })
 })
