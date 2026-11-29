@@ -1,12 +1,12 @@
 import { cookieIdentity, type Cookie } from './cookie'
 import { CookieList } from './cookie-list'
 import { applyPatch, asStored, normalizePatch, predictedIdentity, stripNewlines, withoutValue, type CookiePatch } from './cookie-patch'
-import { DEFAULT_STORE_ID, matchesQuery } from './cookie-query'
+import { DEFAULT_STORE_ID } from './cookie-query'
 import { runEach, type EachOutcome, type ItemOutcome } from './each-cookie'
 import { createOwnWrites } from './own-writes'
 import { pageSite } from './page'
 import { planReplace } from './replace-plan'
-import { createScopeReader, scopeDomain, scopeQuery, type PageContext } from './scope-reader'
+import { createScopeReader, inScope, scopeDomain, type PageContext } from './scope-reader'
 import { compileSearch, EMPTY_SEARCH, matchesCookie, type CompiledSearch, type SearchCriteria } from './search'
 import { createSessionState, type FrozenResults } from './session-state'
 import { affectedIdentities, applyUndo, createUndoRecord, type UndoRecord } from './undo'
@@ -186,7 +186,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 瀏覽器的 cookie 變更：自己造成的由寫入流程處理，其餘依範圍套用到清單 */
   cookieStore.onChanged((change) => {
     if (ownWrites.isOwnChange(change) || !loaded || !page) return
-    if (!list.applySiteChange(change, matchesQuery(change.cookie, scopeQuery(page, scope)))) return
+    if (!list.applySiteChange(change, inScope(page, scope, change.cookie))) return
     render()
     void savePending()
   })
@@ -281,7 +281,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
             { kind: isNew ? 'add' : 'edit', name: base?.name ?? submitted.name },
             [base, overwritten].filter((c): c is Cookie => !!c),
             [created],
-            (id) => list.has(id),
+            (id) => !!list.find(id),
           )
         const result = await writeWithUndo(undoFor(asStored(submitted)), () => ownWrites.store.set(submitted))
         if (!result.ok) {

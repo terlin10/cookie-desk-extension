@@ -1,9 +1,10 @@
 import type { Cookie } from './cookie'
+import { matchesQuery } from './cookie-query'
 import type { PageSite } from './page'
 import type { CookieQuery, CookieStore, PageCookieQuery } from './ports'
 import type { Scope } from './workbench-types'
 
-/** 目前分頁：載入時的 URL 與 storeId，以及由 URL 算出的網站資訊 */
+/** popup 所在的瀏覽器分頁：載入時的 URL 與 storeId，以及由 URL 算出的網站資訊 */
 export interface PageContext {
   query: PageCookieQuery
   site: PageSite
@@ -13,10 +14,13 @@ export interface PageContext {
 const MAX_REFETCH = 2
 
 /** 範圍的查詢條件：範圍內的 cookie，加上目前頂層網站分區內的 Partitioned cookie */
-export function scopeQuery({ query: tab, site }: PageContext, scope: Scope): CookieQuery {
+function scopeQuery({ query: tab, site }: PageContext, scope: Scope): CookieQuery {
   const common = { ...(tab.storeId ? { storeId: tab.storeId } : {}), partitionKey: site.partitionKey }
   return scope === 'site' ? { domain: site.site, ...common } : { url: tab.url, ...common }
 }
+
+/** 這筆 cookie 是否在範圍內（判斷網站變更事件用；和讀取的條件相同） */
+export const inScope = (page: PageContext, scope: Scope, cookie: Cookie) => matchesQuery(cookie, scopeQuery(page, scope))
 
 /** 範圍對應的網域：目前頁面是分頁的 hostname，整個網站是 eTLD+1 */
 export const scopeDomain = ({ site }: PageContext, scope: Scope) => (scope === 'site' ? site.site : site.host)

@@ -3,7 +3,7 @@ import type { PartitionKey } from './cookie'
 
 const RESTRICTED_HOSTS = new Set(['chromewebstore.google.com', 'chrome.google.com'])
 
-/** 目前分頁所屬的網站資訊。 */
+/** popup 所在分頁所屬的網站資訊。 */
 export interface PageSite {
   /** 分頁 URL 的 hostname；復原、搜尋條件、新 cookie 等狀態以它為 key 區分 */
   host: string

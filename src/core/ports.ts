@@ -1,6 +1,6 @@
 import type { Cookie, PartitionKey } from './cookie'
 
-/** 目前分頁：URL 與它所屬的 cookie store（無痕視窗有自己的 storeId）。 */
+/** popup 所在的分頁：URL 與它所屬的 cookie store（無痕視窗有自己的 storeId）。 */
 export interface PageCookieQuery {
   url: string
   storeId?: string

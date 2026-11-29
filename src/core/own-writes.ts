@@ -54,7 +54,10 @@ export function createOwnWrites(cookieStore: CookieStore) {
       },
     } satisfies Pick<CookieStore, 'set' | 'remove'>,
 
-    /** 收到變更事件時呼叫：計入一次瀏覽器變化，回傳它是不是自己造成的 */
+    /**
+     * 收到變更事件時呼叫，每筆事件只呼叫一次：有副作用，會計入一次瀏覽器變化，並消耗對應的寫入結果。
+     * 回傳它是不是自己造成的。
+     */
     isOwnChange(change: CookieChange): boolean {
       changes++
       const identity = cookieIdentity(change.cookie)

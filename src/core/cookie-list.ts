@@ -28,10 +28,6 @@ export class CookieList {
     return this.cookies.find((c) => cookieIdentity(c) === identity)
   }
 
-  has(identity: string): boolean {
-    return !!this.find(identity)
-  }
-
   patchOf(identity: string): CookiePatch | undefined {
     return this.pending.get(identity)
   }
