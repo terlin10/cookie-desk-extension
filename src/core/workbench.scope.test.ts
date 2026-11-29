@@ -17,14 +17,14 @@ describe('Cookie 工作台：範圍', () => {
   it('預設是目前頁面，切到整個網站後列出 eTLD+1 底下所有子網域的 cookie 與筆數', async () => {
     const { wb } = setup(SITE_COOKIES)
     await wb.load({ url: PAGE })
-    expect(ready(wb.getState()).scope).toBe('page')
+    expect(ready(wb.getState())).toMatchObject({ scope: 'page', scopeDomain: 'app.example.com' })
     expect(names(ready(wb.getState()))).toEqual(['own', 'parent'])
 
     await wb.setScope('site')
 
     const state = ready(wb.getState())
     expect(state.scope).toBe('site')
-    expect(state.site).toBe('example.com')
+    expect(state.scopeDomain).toBe('example.com')
     expect(names(state)).toEqual(['deep', 'own', 'parent', 'sibling'])
     expect(state.savedCount).toBe(4)
   })
@@ -73,20 +73,22 @@ describe('Cookie 工作台：範圍', () => {
       makeCookie({ name: 'plain' }),
       chips('chips', 'https://example.com'),
       chips('chips-sibling', 'https://example.com', 'admin.example.com'),
+      chips('embed', 'https://example.com', 'widget.embed.com'),
       chips('other-partition', 'https://other.com'),
     ])
     await wb.load({ url: PAGE })
 
+    // 分區內的 Partitioned cookie 不論網域都列出，包含第三方嵌入內容寫入的
     let state = ready(wb.getState())
-    expect(names(state)).toEqual(['chips', 'plain'])
+    expect(names(state)).toEqual(['chips', 'chips-sibling', 'embed', 'plain'])
     expect(state.cookies[0]?.tags).toContainEqual({ kind: 'partitioned', emphasis: true })
-    expect(state.savedCount).toBe(2)
+    expect(state.savedCount).toBe(4)
 
     await wb.setScope('site')
 
     state = ready(wb.getState())
-    expect(names(state)).toEqual(['chips', 'chips-sibling', 'plain'])
-    expect(state.savedCount).toBe(3)
+    expect(names(state)).toEqual(['chips', 'chips-sibling', 'embed', 'plain'])
+    expect(state.savedCount).toBe(4)
   })
 
   it('切換範圍後，取代的固定結果解除，排除清單也重設', async () => {
@@ -139,5 +141,19 @@ describe('Cookie 工作台：範圍', () => {
     await wb.setScope('site')
 
     expect(wb.getState()).toEqual({ status: 'error', message: 'boom' })
+  })
+
+  it('較早的範圍讀取失敗時，不影響較新的切換結果', async () => {
+    const { wb, store } = setup(SITE_COOKIES)
+    await wb.load({ url: PAGE })
+    store.failNextGetAll = new Error('stale')
+
+    const first = wb.setScope('site')
+    const second = wb.setScope('page')
+    await Promise.all([first, second])
+
+    const state = ready(wb.getState())
+    expect(state.scope).toBe('page')
+    expect(names(state)).toEqual(['own', 'parent'])
   })
 })

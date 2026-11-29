@@ -8,7 +8,8 @@ export interface PageCookieQuery {
 
 /**
  * 依範圍讀取 cookie。url：該 URL 實際會送出的 cookie（目前頁面）；domain：該網域與所有子網域的 cookie（整個網站）。
- * 沒有 partitionKey 時只回傳非 Partitioned 的 cookie；有的話再加上該分區內的 Partitioned cookie。
+ * 這兩個條件只篩選非 Partitioned 的 cookie。有 partitionKey 時，再加上該分區內所有網域的 Partitioned cookie
+ * （包含第三方嵌入內容寫入的）。
  */
 export type CookieQuery = ({ url: string } | { domain: string }) & {
   storeId?: string

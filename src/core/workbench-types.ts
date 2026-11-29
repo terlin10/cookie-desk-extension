@@ -49,9 +49,9 @@ export type WorkbenchState =
   | {
       status: 'ready'
       host: string
-      /** 目前分頁的 eTLD+1；整個網站範圍列出它底下所有子網域的 cookie */
-      site: string
       scope: Scope
+      /** 範圍對應的網域：目前頁面是分頁的 hostname，整個網站是 eTLD+1 */
+      scopeDomain: string
       cookies: CookieView[]
       notice: Notice | null
       /** 範圍內、瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */

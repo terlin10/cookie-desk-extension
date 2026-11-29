@@ -1,4 +1,4 @@
-import { cookieIdentity, storedDomain, type Cookie } from './cookie'
+import { cookieIdentity, storedDomain, type Cookie, type PartitionKey } from './cookie'
 
 /**
  * 未儲存修改：可以修改的欄位。storeId 不能改；partitionKey 不直接修改，而是跟著 Partitioned 由
@@ -23,14 +23,13 @@ export function normalizePatch(patch: CookiePatch): CookiePatch {
 }
 
 /**
- * 套用未儲存修改。Partitioned 改變時，partitionKey 跟著改：開啟時以目前頂層網站（schemeful site）
- * 作為 partitionKey，關閉時移除。
+ * 套用未儲存修改。Partitioned 改變時，partitionKey 跟著改：開啟時放入目前頂層網站的分區，關閉時移除。
  */
-export function applyPatch(cookie: Cookie, patch: CookiePatch | undefined, topLevelSite: string): Cookie {
+export function applyPatch(cookie: Cookie, patch: CookiePatch | undefined, partitionKey: PartitionKey): Cookie {
   if (!patch) return cookie
   const next: Cookie = { ...cookie, ...patch }
   if (next.partitioned === cookie.partitioned) return next
-  if (next.partitioned) return { ...next, partitionKey: { topLevelSite } }
+  if (next.partitioned) return { ...next, partitionKey }
   const { partitionKey: _k, ...unpartitioned } = next
   return unpartitioned
 }

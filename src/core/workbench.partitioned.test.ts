@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { makeCookie } from './testing/fakes'
-import { PAGE, setup } from './testing/harness'
+import { PAGE, ready, setup } from './testing/harness'
 
 const TOP_LEVEL_SITE = 'https://example.com'
 
@@ -70,5 +70,25 @@ describe('Cookie 工作台：Partitioned', () => {
 
     expect(store.findAll('embed')).toEqual([expect.objectContaining({ partitioned: false })])
     expect(store.findAll('embed')[0]?.partitionKey).toBeUndefined()
+  })
+
+  it('同一個頂層網站下，hasCrossSiteAncestor 不同的同名 cookie 是兩筆，編輯其中一筆不影響另一筆', async () => {
+    const key = (hasCrossSiteAncestor: boolean) => ({ topLevelSite: TOP_LEVEL_SITE, hasCrossSiteAncestor })
+    const { wb, store } = setup([
+      makeCookie({ name: 'embed', value: 'same-site', secure: true, partitioned: true, partitionKey: key(false) }),
+      makeCookie({ name: 'embed', value: 'cross-site', secure: true, partitioned: true, partitionKey: key(true) }),
+    ])
+    await wb.load({ url: PAGE })
+    const views = ready(wb.getState()).cookies
+    expect(views).toHaveLength(2)
+    const crossSite = views.find((v) => v.cookie.value === 'cross-site')!
+
+    await wb.edit(crossSite.identity, { value: 'edited' })
+    await wb.save(crossSite.identity)
+
+    expect(store.findAll('embed').map((c) => [c.value, c.partitionKey?.hasCrossSiteAncestor]).sort()).toEqual([
+      ['edited', true],
+      ['same-site', false],
+    ])
   })
 })

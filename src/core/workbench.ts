@@ -53,11 +53,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
 
   /** 只有清單載入完成後，才由內部資料產生 ready 狀態；載入中或錯誤時不覆蓋。 */
   let loaded = false
+  /** 目前分頁：載入時的 URL 與 storeId，以及由 URL 算出的網站資訊 */
+  let page: { query: PageCookieQuery; site: PageSite } | null = null
+  /** 已載入的網站（page.site.host）；復原、搜尋條件等以它為 key */
   let host = ''
-  let page: PageSite | null = null
-  let lastQuery: PageCookieQuery | null = null
   let scope: Scope = 'page'
-  /** 每次讀取遞增；較晚開始的讀取完成後，較早的結果不再套用 */
+  /** 每次讀取遞增；較晚開始的讀取完成（或失敗）後，較早的結果不再套用 */
   let fetchSeq = 0
   let cookies: Cookie[] = []
   /** 還沒儲存的新 cookie */
@@ -81,19 +82,27 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     listeners.forEach((l) => l(state))
   }
 
-  /** 依目前範圍讀取 cookie；被較新的讀取取代時回傳 null。 */
+  /** 範圍對應的網域：目前頁面是分頁的 hostname，整個網站是 eTLD+1 */
+  const scopeDomain = () => (scope === 'site' ? page!.site.site : page!.site.host)
+
+  /** 依目前範圍讀取 cookie，一併讀取目前頂層網站分區內的 Partitioned cookie；被較新的讀取取代時回傳 null。 */
   const fetchCookies = async (): Promise<Cookie[] | null> => {
-    if (!lastQuery || !page) return null
+    if (!page) return null
     const seq = ++fetchSeq
-    // 一併查詢目前頂層網站分區內的 Partitioned cookie
-    const common = { ...(lastQuery.storeId ? { storeId: lastQuery.storeId } : {}), partitionKey: { topLevelSite: page.topLevelSite } }
-    const query: CookieQuery = scope === 'site' ? { domain: page.site, ...common } : { url: lastQuery.url, ...common }
-    const result = await cookieStore.getAll(query)
-    return seq === fetchSeq ? result : null
+    const { query: tab, site } = page
+    const common = { ...(tab.storeId ? { storeId: tab.storeId } : {}), partitionKey: site.partitionKey }
+    const query: CookieQuery = scope === 'site' ? { domain: site.site, ...common } : { url: tab.url, ...common }
+    try {
+      const result = await cookieStore.getAll(query)
+      return seq === fetchSeq ? result : null
+    } catch (e) {
+      if (seq !== fetchSeq) return null
+      throw e
+    }
   }
 
   /** 套用未儲存修改；Partitioned 的 partitionKey 依目前頂層網站產生 */
-  const withEdit = (cookie: Cookie, patch: CookiePatch | undefined) => applyPatch(cookie, patch, page?.topLevelSite ?? '')
+  const withEdit = (cookie: Cookie, patch: CookiePatch | undefined) => applyPatch(cookie, patch, page!.site.partitionKey)
 
   const find = (identity: string) => cookies.find((c) => cookieIdentity(c) === identity)
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
@@ -172,8 +181,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     set({
       status: 'ready',
       host,
-      site: page?.site ?? host,
       scope,
+      scopeDomain: scopeDomain(),
       cookies: views,
       savedCount: cookies.length,
       matchedCount,
@@ -277,8 +286,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       const site = pageSite(query.url)
       if (!site) return set({ status: 'restricted' })
       set({ status: 'loading' })
-      page = site
-      lastQuery = query
+      page = { query, site }
       scope = 'page'
       try {
         const [fromBrowser, restored] = await Promise.all([fetchCookies(), session.load(site.host)])
@@ -308,14 +316,13 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     async setScope(next) {
       if (!loaded || next === scope) return
       scope = next
-      // 範圍是搜尋條件組合的一部分：排除清單與固定結果重設
-      excluded.clear()
-      if (frozen) void setFrozen(null)
-      render()
       try {
         const fromBrowser = await fetchCookies()
         if (!fromBrowser) return
         cookies = fromBrowser
+        // 範圍是搜尋條件組合的一部分：排除清單與固定結果重設
+        excluded.clear()
+        if (frozen) void setFrozen(null)
         render()
       } catch (e) {
         loaded = false
@@ -571,11 +578,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         hostOnly: true,
         path: '/',
         expires: null,
-        secure: lastQuery?.url.startsWith('https:') ?? false,
+        secure: page?.query.url.startsWith('https:') ?? false,
         sameSite: 'Lax',
         httpOnly: false,
         partitioned: false,
-        storeId: lastQuery?.storeId ?? DEFAULT_STORE_ID,
+        storeId: page?.query.storeId ?? DEFAULT_STORE_ID,
       }
       render()
       await session.saveNewCookie(host, newCookie)

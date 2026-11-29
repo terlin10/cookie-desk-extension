@@ -41,9 +41,8 @@ const underDomain = (domain: string) => (c: Cookie) => {
   return d === domain || d.endsWith(`.${domain}`)
 }
 
-/** 和 Chrome 一樣：沒有指定分區時只回傳非 Partitioned 的 cookie；指定時再加上該分區內的。 */
-const inPartition = (c: Cookie, key: PartitionKey | undefined) =>
-  !c.partitionKey || c.partitionKey.topLevelSite === key?.topLevelSite
+/** Partitioned cookie 只在指定了同一個頂層網站的分區時回傳，不論網域。 */
+const inPartition = (c: Cookie, key: PartitionKey | undefined) => c.partitionKey?.topLevelSite === key?.topLevelSite
 
 /** 記憶體版 CookieStore：依範圍與分區模擬 `chrome.cookies.getAll`。 */
 export class FakeCookieStore implements CookieStore {
@@ -70,7 +69,7 @@ export class FakeCookieStore implements CookieStore {
     const storeId = query.storeId ?? DEFAULT_STORE_ID
     const inScope = 'url' in query ? sentTo(new URL(query.url)) : underDomain(query.domain)
     return this.cookies
-      .filter((c) => c.storeId === storeId && inPartition(c, query.partitionKey) && inScope(c))
+      .filter((c) => c.storeId === storeId && (c.partitionKey ? inPartition(c, query.partitionKey) : inScope(c)))
       .map((c) => ({ ...c }))
   }
 

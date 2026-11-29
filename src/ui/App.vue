@@ -42,8 +42,7 @@ watchEffect(() => {
       v-if="state.status === 'ready'"
       class="border-b border-line"
       :scope="state.scope"
-      :host="state.host"
-      :site="state.site"
+      :domain="state.scopeDomain"
       :count-text="countText"
     />
     <div

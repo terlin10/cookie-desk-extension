@@ -3,6 +3,8 @@ export type SameSite = 'Lax' | 'Strict' | 'None' | 'Unspecified'
 
 export interface PartitionKey {
   topLevelSite: string
+  /** Chrome 130 起：cookie 是否在跨站的祖先框架中寫入；同一個 topLevelSite 下 true 與 false 是不同分區 */
+  hasCrossSiteAncestor?: boolean
 }
 
 export interface Cookie {
@@ -23,7 +25,8 @@ export interface Cookie {
 
 /** Cookie 身分：name + domain + path + partitionKey（同一個 storeId 內）。 */
 export function cookieIdentity(c: Pick<Cookie, 'name' | 'domain' | 'path' | 'storeId' | 'partitionKey'>): string {
-  return JSON.stringify([c.storeId, c.name, c.domain, c.path, c.partitionKey?.topLevelSite ?? null])
+  const partition = c.partitionKey ? [c.partitionKey.topLevelSite, c.partitionKey.hasCrossSiteAncestor ?? false] : null
+  return JSON.stringify([c.storeId, c.name, c.domain, c.path, partition])
 }
 
 /**

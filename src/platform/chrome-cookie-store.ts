@@ -1,5 +1,5 @@
 import { browser, type Browser } from 'wxt/browser'
-import { cookieIdentity, type Cookie, type SameSite } from '../core/cookie'
+import { cookieIdentity, type Cookie, type PartitionKey, type SameSite } from '../core/cookie'
 import type { CookieStore } from '../core/ports'
 
 const SAME_SITE_FROM_CHROME: Record<Browser.cookies.SameSiteStatus, SameSite> = {
@@ -14,6 +14,20 @@ const SAME_SITE_TO_CHROME: Record<SameSite, `${Browser.cookies.SameSiteStatus}`>
   Lax: 'lax',
   Strict: 'strict',
   Unspecified: 'unspecified',
+}
+
+function toChromePartitionKey(key: PartitionKey): Browser.cookies.CookiePartitionKey {
+  return {
+    topLevelSite: key.topLevelSite,
+    ...(key.hasCrossSiteAncestor === undefined ? {} : { hasCrossSiteAncestor: key.hasCrossSiteAncestor }),
+  }
+}
+
+function fromChromePartitionKey(key: Browser.cookies.CookiePartitionKey): PartitionKey {
+  return {
+    topLevelSite: key.topLevelSite!,
+    ...(key.hasCrossSiteAncestor === undefined ? {} : { hasCrossSiteAncestor: key.hasCrossSiteAncestor }),
+  }
 }
 
 /** `chrome.cookies.set` 需要一個能對應到這個 cookie 的 URL。 */
@@ -34,7 +48,7 @@ function toChromeSetDetails(c: Cookie): Browser.cookies.SetDetails {
     // HostOnly 的 cookie 不能帶 domain，否則會變成可送往子網域的 cookie
     ...(c.hostOnly ? {} : { domain: c.domain }),
     ...(c.expires === null ? {} : { expirationDate: c.expires / 1000 }),
-    ...(c.partitionKey ? { partitionKey: { topLevelSite: c.partitionKey.topLevelSite } } : {}),
+    ...(c.partitionKey ? { partitionKey: toChromePartitionKey(c.partitionKey) } : {}),
   }
 }
 
@@ -51,17 +65,20 @@ export function fromChromeCookie(c: Browser.cookies.Cookie): Cookie {
     hostOnly: c.hostOnly,
     partitioned: c.partitionKey !== undefined,
     storeId: c.storeId,
-    ...(c.partitionKey?.topLevelSite ? { partitionKey: { topLevelSite: c.partitionKey.topLevelSite } } : {}),
+    ...(c.partitionKey?.topLevelSite ? { partitionKey: fromChromePartitionKey(c.partitionKey) } : {}),
   }
 }
 
 /** `chrome.cookies` 的正式實作。 */
 export const chromeCookieStore: CookieStore = {
   async getAll({ partitionKey, ...query }) {
-    // 是否在帶 partitionKey 時一併回傳非 Partitioned 的 cookie，各版本行為不一；分開查詢再依 Cookie 身分合併
+    // 範圍條件（url／domain）只篩選非 Partitioned 的 cookie；分區內的 Partitioned cookie 不論網域都要列出，
+    // 所以分開查詢，再依 Cookie 身分合併
     const [unpartitioned, partitioned] = await Promise.all([
       browser.cookies.getAll(query),
-      partitionKey ? browser.cookies.getAll({ ...query, partitionKey: { topLevelSite: partitionKey.topLevelSite } }) : [],
+      partitionKey
+        ? browser.cookies.getAll({ ...(query.storeId ? { storeId: query.storeId } : {}), partitionKey: toChromePartitionKey(partitionKey) })
+        : [],
     ])
     const byIdentity = new Map<string, Cookie>()
     for (const c of [...unpartitioned, ...partitioned.filter((p) => p.partitionKey)].map(fromChromeCookie)) {
@@ -86,7 +103,7 @@ export const chromeCookieStore: CookieStore = {
       const sameName = await browser.cookies.getAll({
         name: cookie.name,
         storeId: cookie.storeId,
-        ...(cookie.partitionKey ? { partitionKey: { topLevelSite: cookie.partitionKey.topLevelSite } } : {}),
+        ...(cookie.partitionKey ? { partitionKey: toChromePartitionKey(cookie.partitionKey) } : {}),
       })
       const identity = cookieIdentity(cookie)
       if (sameName.some((c) => cookieIdentity(fromChromeCookie(c)) === identity)) {

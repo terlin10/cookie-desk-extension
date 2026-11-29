@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import IconTrash from '~icons/lucide/trash-2'
-import type { DeleteAllSummary } from '../../core/workbench'
+import type { DeleteAllSummary, Scope } from '../../core/workbench'
 import { useI18n } from '../../i18n'
+import type { MessageKey } from '../../i18n/messages'
 import { useWorkbench } from '../use-workbench'
 import ConfirmDialog from './ConfirmDialog.vue'
 
@@ -11,12 +12,15 @@ const { workbench } = useWorkbench()
 const { t } = useI18n()
 const confirming = ref(false)
 
+/** 放進確認視窗句子裡的範圍名稱 */
+const SCOPE_NAME: Record<Scope, MessageKey> = { page: 'scope.page', site: 'scope.site' }
+
 const label = computed(() =>
   t(props.summary.filtering ? 'action.deleteMatched' : 'action.deleteAll', { count: props.summary.count }),
 )
 const title = computed(() => {
   const { count, query, filtering } = props.summary
-  const scope = t(props.summary.scope === 'site' ? 'scope.site' : 'scope.page')
+  const scope = t(SCOPE_NAME[props.summary.scope])
   return filtering
     ? t('confirm.deleteMatched.title', { count, query, scope })
     : t('confirm.deleteAll.title', { count, scope })
