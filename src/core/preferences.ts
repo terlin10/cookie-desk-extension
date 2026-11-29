@@ -27,15 +27,16 @@ interface StoredPreferences {
 }
 
 const KEY = 'preferences'
-const LANGUAGES: readonly LanguageSetting[] = ['auto', 'zh-TW', 'en']
-const THEMES: readonly ThemeSetting[] = ['system', 'light', 'dark']
+/** 可選的語言與主題，依介面上的顯示順序 */
+export const LANGUAGE_SETTINGS: readonly LanguageSetting[] = ['auto', 'zh-TW', 'en']
+export const THEME_SETTINGS: readonly ThemeSetting[] = ['system', 'light', 'dark']
 const DEFAULTS: StoredPreferences = { language: 'auto', theme: 'system' }
 
 /** 讀到不認得的值（例如舊版本或手動改過）時退回預設值 */
 function sanitize(stored: Partial<StoredPreferences> | undefined): StoredPreferences {
   return {
-    language: LANGUAGES.find((l) => l === stored?.language) ?? DEFAULTS.language,
-    theme: THEMES.find((t) => t === stored?.theme) ?? DEFAULTS.theme,
+    language: LANGUAGE_SETTINGS.find((l) => l === stored?.language) ?? DEFAULTS.language,
+    theme: THEME_SETTINGS.find((t) => t === stored?.theme) ?? DEFAULTS.theme,
   }
 }
 
