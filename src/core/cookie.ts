@@ -29,6 +29,13 @@ export function cookieIdentity(c: Pick<Cookie, 'name' | 'domain' | 'path' | 'sto
   return JSON.stringify([c.storeId, c.name, c.domain, c.path, partition])
 }
 
+/** 兩筆 cookie 的所有欄位都相同（partitionKey 依 Cookie 身分的規則比較） */
+export function sameCookie(a: Cookie, b: Cookie): boolean {
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof Cookie)[])
+  keys.delete('partitionKey')
+  return cookieIdentity(a) === cookieIdentity(b) && [...keys].every((k) => a[k] === b[k])
+}
+
 /**
  * 瀏覽器實際存下的 domain：HostOnly 的 cookie 沒有前導點，其他的有。
  * 用來預測寫入後的 Cookie 身分。

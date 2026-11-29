@@ -18,6 +18,8 @@ export interface CookieView {
   /** 套用未儲存修改後、畫面上顯示的值 */
   withPendingEdit: Cookie
   hasPendingEdit: boolean
+  /** 有未儲存修改時，網站更新了這筆 cookie：cookie 已是網站的最新值，畫面上的修改內容保留 */
+  siteUpdated: boolean
   /** 未儲存修改會改變 Cookie 身分：儲存時會刪除原 cookie，並以新 cookie 取代 */
   replacesCookie: boolean
   /** 搜尋比對到的 value 片段（只在比對 value 時有值） */
@@ -120,6 +122,8 @@ export interface Workbench {
   save(identity: string): Promise<void>
   /** 丟掉未儲存修改，回到最後一次儲存的狀態。 */
   discard(identity: string): Promise<void>
+  /** 網站更新了這筆 cookie 時，放棄自己的修改、改用網站的最新值。 */
+  loadLatest(identity: string): Promise<void>
   /** 切換是否為 Session cookie；取消 Session 時，到期時間預設為 30 天後。 */
   setSessionCookie(identity: string, session: boolean): Promise<void>
   /** 刪除 cookie。 */

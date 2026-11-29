@@ -114,4 +114,13 @@ export const chromeCookieStore: CookieStore = {
       return { ok: false, reason: e instanceof Error ? e.message : String(e) }
     }
   },
+  onChanged(listener) {
+    const handler = ({ removed, cookie, cause }: Browser.cookies.CookieChangeInfo) => {
+      // 覆寫時 Chrome 先送出一筆 cause 為 overwrite 的移除，再送出新值；只轉送新值
+      if (removed && cause === 'overwrite') return
+      listener({ removed, cookie: fromChromeCookie(cookie) })
+    }
+    browser.cookies.onChanged.addListener(handler)
+    return () => browser.cookies.onChanged.removeListener(handler)
+  },
 }

@@ -39,7 +39,7 @@ export const affectedIdentities = (record: UndoRecord) =>
  * 依復原資訊重建：先寫回操作前的 cookie，再刪除操作新建立的
  * （和改 Cookie 身分時的順序一致，避免遺失資料）。
  */
-export async function applyUndo(store: CookieStore, record: UndoRecord): Promise<{ failed: number; total: number }> {
+export async function applyUndo(store: Pick<CookieStore, 'set' | 'remove'>, record: UndoRecord): Promise<{ failed: number; total: number }> {
   const restored = new Set(record.before.map(cookieIdentity))
   const toRemove = record.created.filter((c) => !restored.has(cookieIdentity(c)))
   let failed = 0

@@ -1,4 +1,4 @@
-import { cookieIdentity, type Cookie } from './cookie'
+import { cookieIdentity, sameCookie, type Cookie } from './cookie'
 import {
   applyPatch,
   asStored,
@@ -12,8 +12,9 @@ import {
 } from './cookie-patch'
 import { runEach, type EachOutcome, type ItemOutcome } from './each-cookie'
 import { planReplace } from './replace-plan'
+import { DEFAULT_STORE_ID, matchesQuery } from './cookie-query'
 import { pageSite, type PageSite } from './page'
-import type { CookieQuery, PageCookieQuery } from './ports'
+import type { CookieChange, CookieQuery, PageCookieQuery } from './ports'
 import { compileSearch, EMPTY_SEARCH, matchesCookie, valueMatchRanges, type CompiledSearch, type SearchCriteria } from './search'
 import { createSessionState, type FrozenResults } from './session-state'
 import { tagsOf } from './tags'
@@ -39,8 +40,6 @@ export type { CookiePatch } from './cookie-patch'
 const searchKeyOf = (criteria: SearchCriteria, scope: Scope) =>
   JSON.stringify([criteria.query, criteria.caseSensitive, criteria.regex, criteria.includeValue, criteria.includeDomain, scope])
 
-/** Chrome 一般視窗的 cookie store */
-const DEFAULT_STORE_ID = '0'
 const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -64,6 +63,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 還沒儲存的新 cookie */
   let newCookie: Cookie | null = null
   const pending = new Map<string, CookiePatch>()
+  /** 有未儲存修改、而網站在這段期間更新了基準值的 cookie */
+  const siteUpdated = new Set<string>()
+  /** 擴充功能自己正在寫入或刪除的 Cookie 身分（計數）；這段期間的變更事件由寫入流程自己處理 */
+  const writing = new Map<string, number>()
+  /** 已完成的寫入次數；讀取期間有寫入完成，讀到的清單可能已過期 */
+  let completedWrites = 0
   const errors = new Map<string, WriteError>()
   /** 正在寫入或刪除的 cookie；同一筆不重複送出 */
   const busy = new Set<string>()
@@ -85,20 +90,59 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 範圍對應的網域：目前頁面是分頁的 hostname，整個網站是 eTLD+1 */
   const scopeDomain = () => (scope === 'site' ? page!.site.site : page!.site.host)
 
-  /** 依目前範圍讀取 cookie，一併讀取目前頂層網站分區內的 Partitioned cookie；被較新的讀取取代時回傳 null。 */
+  /** 目前範圍的查詢條件：範圍內的 cookie，加上目前頂層網站分區內的 Partitioned cookie */
+  const scopeQuery = (): CookieQuery => {
+    const { query: tab, site } = page!
+    const common = { ...(tab.storeId ? { storeId: tab.storeId } : {}), partitionKey: site.partitionKey }
+    return scope === 'site' ? { domain: site.site, ...common } : { url: tab.url, ...common }
+  }
+
+  /**
+   * 依目前範圍讀取 cookie；被較新的讀取取代時回傳 null。
+   * 讀取期間有自己的寫入完成時，讀到的清單可能不含那次寫入，重新讀取（最多再兩次）。
+   */
   const fetchCookies = async (): Promise<Cookie[] | null> => {
     if (!page) return null
     const seq = ++fetchSeq
-    const { query: tab, site } = page
-    const common = { ...(tab.storeId ? { storeId: tab.storeId } : {}), partitionKey: site.partitionKey }
-    const query: CookieQuery = scope === 'site' ? { domain: site.site, ...common } : { url: tab.url, ...common }
-    try {
-      const result = await cookieStore.getAll(query)
-      return seq === fetchSeq ? result : null
-    } catch (e) {
+    for (let attempt = 0; ; attempt++) {
+      const writesBefore = completedWrites
+      let result: Cookie[]
+      try {
+        result = await cookieStore.getAll(scopeQuery())
+      } catch (e) {
+        if (seq !== fetchSeq) return null
+        throw e
+      }
       if (seq !== fetchSeq) return null
-      throw e
+      if (completedWrites === writesBefore || attempt >= 2) return result
     }
+  }
+
+  /** 登記為自己的寫入：寫入期間，這些 Cookie 身分的變更事件不套用 */
+  const ownWrite = async <R>(identities: string[], write: () => Promise<R>): Promise<R> => {
+    identities.forEach((id) => writing.set(id, (writing.get(id) ?? 0) + 1))
+    try {
+      return await write()
+    } finally {
+      for (const id of identities) {
+        const left = (writing.get(id) ?? 1) - 1
+        if (left) writing.set(id, left)
+        else writing.delete(id)
+      }
+      completedWrites++
+    }
+  }
+
+  /** 工作台所有的寫入與刪除都經過這裡 */
+  const writer = {
+    set: (c: Cookie) => ownWrite([cookieIdentity(c), predictedIdentity(c)], () => cookieStore.set(c)),
+    remove: (c: Cookie) => ownWrite([cookieIdentity(c)], () => cookieStore.remove(c)),
+  }
+
+  /** 清除未儲存修改，連同「網站已更新」標記 */
+  const dropPending = (identity: string) => {
+    siteUpdated.delete(identity)
+    return pending.delete(identity)
   }
 
   /** 套用未儲存修改；Partitioned 的 partitionKey 依目前頂層網站產生 */
@@ -156,6 +200,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         cookie,
         withPendingEdit,
         hasPendingEdit: isNew || !!patch,
+        siteUpdated: !!patch && siteUpdated.has(identity),
         isNew,
         valueMatches: isNew ? [] : valueMatchRanges(compiled, withPendingEdit.value),
         replace: candidates.has(identity)
@@ -216,7 +261,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   const setPending = (identity: string, base: Cookie, patch: CookiePatch) => {
     const effective = withoutUnchanged(base, patch)
     if (Object.keys(effective).length) pending.set(identity, effective)
-    else pending.delete(identity)
+    else dropPending(identity)
   }
 
   /** 只保留一層復原：新的會寫入的操作取代舊的。存在 session 區，重新開啟 popup 後仍可復原。 */
@@ -272,6 +317,37 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     }
   }
 
+  // ---------- 網站同步 ----------
+
+  /**
+   * 瀏覽器的 cookie 變更：只處理目前範圍內的。沒有未儲存修改的直接更新；有的話更新基準值、保留修改，
+   * 並標上「網站已更新」。自己正在寫入的 Cookie 身分由寫入流程處理；較晚送達的自己寫入事件，
+   * 內容和清單上的相同，不會有變化。
+   */
+  const applyChange = ({ removed, cookie }: CookieChange) => {
+    if (!loaded || !page) return
+    const identity = cookieIdentity(cookie)
+    if (writing.has(identity)) return
+    const existing = find(identity)
+    if (removed || !matchesQuery(cookie, scopeQuery())) {
+      if (!existing) return
+      cookies = cookies.filter((c) => c !== existing)
+      dropPending(identity)
+      errors.delete(identity)
+    } else {
+      if (existing && sameCookie(existing, cookie)) return
+      cookies = existing ? cookies.map((c) => (c === existing ? cookie : c)) : [...cookies, cookie]
+      const patch = pending.get(identity)
+      if (patch) {
+        setPending(identity, cookie, patch)
+        if (pending.has(identity)) siteUpdated.add(identity)
+      }
+    }
+    render()
+    void session.savePending(pending)
+  }
+  cookieStore.onChanged(applyChange)
+
   // ---------- 操作 ----------
 
   const api: Workbench = {
@@ -300,6 +376,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         search = restored.search
         errors.clear()
         pending.clear()
+        siteUpdated.clear()
         for (const [identity, patch] of Object.entries(restored.pending)) pending.set(identity, patch)
         for (const cookie of cookies) {
           const identity = cookieIdentity(cookie)
@@ -371,7 +448,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
             [created],
             (id) => !!find(id),
           )
-        const result = await writeWithUndo(undoFor(asStored(submitted)), () => cookieStore.set(submitted))
+        const result = await writeWithUndo(undoFor(asStored(submitted)), () => writer.set(submitted))
         if (!result.ok) {
           errors.set(identity, { kind: 'rejected', reason: result.reason })
           return render()
@@ -379,7 +456,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         const savedIdentity = cookieIdentity(result.cookie)
         if (savedIdentity !== predicted) await recordUndo(undoFor(result.cookie))
         // Cookie 身分改變：新 cookie 已寫入，再刪除原本的
-        const removed = !base || savedIdentity === identity ? { ok: true as const } : await cookieStore.remove(base)
+        const removed = !base || savedIdentity === identity ? { ok: true as const } : await writer.remove(base)
         // 清單：原本那筆換成新的（舊的刪除失敗則兩筆並存）；被新 cookie 覆蓋的另一筆移除
         cookies = cookies.flatMap((c) => {
           const id = cookieIdentity(c)
@@ -395,8 +472,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         // 寫入期間若又有新修改，以剛存下的值為基準，移到新的 Cookie 身分上保留
         const latest: CookiePatch | undefined = isNew ? (newCookie ?? undefined) : pending.get(identity)
         if (isNew) newCookie = null
-        pending.delete(identity)
-        pending.delete(savedIdentity)
+        dropPending(identity)
+        dropPending(savedIdentity)
         errors.delete(savedIdentity)
         if (latest) setPending(savedIdentity, result.cookie, editableFields(latest))
         if (removed.ok) errors.delete(identity)
@@ -416,9 +493,13 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         render()
         return void (await session.saveNewCookie(host, null))
       }
-      const had = pending.delete(identity)
+      const had = dropPending(identity)
       render()
       if (had) await session.savePending(pending)
+    },
+
+    async loadLatest(identity) {
+      await api.discard(identity)
     },
 
     async setSessionCookie(identity, isSession) {
@@ -433,14 +514,14 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       try {
         const removed = await writeWithUndo(
           createUndoRecord(host, { kind: 'delete', name: target.name }, [target]),
-          () => cookieStore.remove(target),
+          () => writer.remove(target),
         )
         if (!removed.ok) {
           errors.set(identity, { kind: 'deleteRejected', reason: removed.reason })
           return render()
         }
         cookies = cookies.filter((c) => cookieIdentity(c) !== identity)
-        pending.delete(identity)
+        dropPending(identity)
         errors.delete(identity)
         notice = { id: ++noticeSeq, kind: 'deleted', name: target.name, undoable: true }
         render()
@@ -459,13 +540,13 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         label: (count) => ({ kind: 'deleteAll', count }),
         setInProgress: (v) => (removingAll = v),
         run: async (target): Promise<ItemOutcome<null>> => {
-          const removed = await cookieStore.remove(target)
+          const removed = await writer.remove(target)
           return removed.ok ? { ok: true, value: null } : { ok: false, error: { kind: 'deleteRejected', reason: removed.reason } }
         },
         apply: async (outcome) => {
           const deletedIds = new Set(outcome.succeeded.map((s) => cookieIdentity(s.target)))
           for (const id of deletedIds) {
-            pending.delete(id)
+            dropPending(id)
             errors.delete(id)
           }
           cookies = cookies.filter((c) => !deletedIds.has(cookieIdentity(c)))
@@ -481,7 +562,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       const record = currentUndo()
       if (!record) return
       await recordUndo(null)
-      const { failed, total } = await applyUndo(cookieStore, record)
+      const { failed, total } = await applyUndo(writer, record)
       // 受影響的 cookie 已回到操作前的狀態，它們的錯誤不再適用；
       // 搜尋取代只改了 value，其他欄位的未儲存修改仍然有效，其餘操作則一併清除
       const isReplace = record.label.kind === 'replace'
@@ -490,7 +571,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
         errors.delete(id)
         const restored = restoredById.get(id)
         if (isReplace && restored) setPending(id, restored, withoutValue(pending.get(id)))
-        else pending.delete(id)
+        else dropPending(id)
       }
       if (isReplace && frozen) await setFrozen(null)
       await session.savePending(pending)
@@ -546,7 +627,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
           const submitted = { ...target, value }
           const rule = validateCookie(submitted, target)
           if (rule) return { ok: false, error: { kind: 'validation', rule } }
-          const result = await cookieStore.set(submitted)
+          const result = await writer.set(submitted)
           return result.ok
             ? { ok: true, value: result.cookie }
             : { ok: false, error: { kind: 'rejected', reason: result.reason } }

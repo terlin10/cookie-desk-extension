@@ -19,16 +19,21 @@ export type CookieQuery = ({ url: string } | { domain: string }) & {
 /** reason 為 null 表示瀏覽器拒絕但沒有說明原因。 */
 export type WriteResult = { ok: true; cookie: Cookie } | { ok: false; reason: string | null }
 
-/**
- * 瀏覽器介面層：核心只透過這裡接觸 `chrome.cookies`。
- * 刪除、變更通知會在後續 ticket 加入。
- */
+/** 瀏覽器裡的一筆 cookie 變更。removed 表示被刪除或過期；被覆寫時只會收到一筆帶新值的變更。 */
+export interface CookieChange {
+  removed: boolean
+  cookie: Cookie
+}
+
+/** 瀏覽器介面層：核心只透過這裡接觸 `chrome.cookies`。 */
 export interface CookieStore {
   getAll(query: CookieQuery): Promise<Cookie[]>
   /** 寫入（新增或覆蓋同一 Cookie 身分的）cookie；成功時回傳瀏覽器實際存下的內容。 */
   set(cookie: Cookie): Promise<WriteResult>
   /** 依 Cookie 身分刪除 cookie。 */
   remove(cookie: Cookie): Promise<RemoveResult>
+  /** 訂閱所有 cookie 變更（包含擴充功能自己寫入的）；回傳取消訂閱的函式。 */
+  onChanged(listener: (change: CookieChange) => void): () => void
 }
 
 export type RemoveResult = { ok: true } | { ok: false; reason: string | null }
