@@ -12,6 +12,7 @@ import AttributeEditor from './AttributeEditor.vue'
 import AttributeTag from './AttributeTag.vue'
 import MatchHighlight from './MatchHighlight.vue'
 import ReplacePreview from './ReplacePreview.vue'
+import ValueDecodingPanel from './ValueDecodingPanel.vue'
 import { submitOnEnter } from '../keyboard'
 import ValueEditor from './ValueEditor.vue'
 
@@ -27,7 +28,13 @@ const value = computed({
 const edit = (patch: CookiePatch) => void workbench.edit(props.view.identity, patch)
 const save = () => workbench.save(props.view.identity)
 const setSession = (session: boolean) => void workbench.setSessionCookie(props.view.identity, session)
-const expanded = ref(false)
+type Tab = 'attributes' | 'decode'
+/** 展開區目前的分頁；null 表示收合 */
+const openTab = ref<Tab | null>(null)
+const TABS = [
+  { id: 'attributes', label: 'attr.tab' },
+  { id: 'decode', label: 'decode.tab' },
+] as const
 const nameInput = ref<HTMLInputElement>()
 // 新增的 cookie 一出現就聚焦 name
 onMounted(() => {
@@ -143,22 +150,53 @@ const errorText = computed(() => {
     </p>
     <p v-if="errorText" class="mt-1 text-[11px] text-danger" role="alert">{{ errorText }}</p>
     <div class="mt-1.5 flex flex-wrap gap-1">
-      <AttributeTag v-for="tag in view.tags" :key="tag.kind" :tag="tag" :aria-expanded="expanded" @click="expanded = true" />
+      <AttributeTag
+        v-for="tag in view.tags"
+        :key="tag.kind"
+        :tag="tag"
+        :aria-expanded="openTab !== null"
+        @click="openTab = tag.kind === 'format' ? 'decode' : 'attributes'"
+      />
     </div>
-    <div v-if="expanded" class="mt-2 border-t border-dashed border-line pt-2">
-      <div class="mb-2 flex items-center">
-        <span class="flex-1 text-[12px] font-medium text-accent-fg">{{ t('attr.tab') }}</span>
+    <div v-if="openTab" class="mt-2 border-t border-dashed border-line pt-2">
+      <div class="mb-2 flex items-center gap-1">
+        <div role="tablist" class="flex flex-1 gap-1">
+          <button
+            v-for="tab in TABS"
+            :key="tab.id"
+            type="button"
+            role="tab"
+            :aria-selected="openTab === tab.id"
+            class="h-6 rounded-md border px-2 text-[12px]"
+            :class="
+              openTab === tab.id
+                ? 'border-accent/40 bg-accent-soft font-medium text-accent-fg'
+                : 'border-line text-fg-muted hover:bg-surface-muted'
+            "
+            @click="openTab = tab.id"
+          >
+            {{ t(tab.label) }}
+          </button>
+        </div>
         <button
           type="button"
           :title="t('action.collapse')"
           :aria-label="t('action.collapse')"
           class="grid size-6 place-items-center rounded-md border border-line text-fg-muted hover:bg-surface-muted"
-          @click="expanded = false"
+          @click="openTab = null"
         >
           <IconChevronUp class="size-3.5" />
         </button>
       </div>
-      <AttributeEditor :view="view" @edit="edit" @session="setSession" @submit="save" />
+      <AttributeEditor
+        v-if="openTab === 'attributes'"
+        role="tabpanel"
+        :view="view"
+        @edit="edit"
+        @session="setSession"
+        @submit="save"
+      />
+      <ValueDecodingPanel v-else role="tabpanel" :decoding="view.decoding" />
     </div>
   </li>
 </template>

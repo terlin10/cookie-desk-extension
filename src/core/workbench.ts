@@ -24,6 +24,8 @@ import {
 
 export * from './workbench-types'
 export type { AttributeTag } from './tags'
+export type { JwtTime, ValueDecoding, ValueFormat } from './value-decoding'
+export type { RelativeTime } from './expiry'
 export type { CookiePatch } from './cookie-patch'
 
 /** 搜尋條件組合（字串、各開關、範圍）；改變時排除清單與固定結果都會重設 */

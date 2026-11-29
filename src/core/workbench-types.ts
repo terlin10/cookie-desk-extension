@@ -4,6 +4,7 @@ import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './por
 import type { MatchRange, SearchCriteria } from './search'
 import type { AttributeTag } from './tags'
 import type { ValidationRule } from './validation'
+import type { ValueDecoding } from './value-decoding'
 
 /** 還沒儲存的新 cookie 在清單上的 identity。 */
 export const NEW_COOKIE_ID = 'new'
@@ -37,6 +38,8 @@ export interface CookieView {
   overwritesExisting: boolean
   /** 最近一次儲存失敗的原因；再次編輯時清除 */
   error: WriteError | null
+  /** 畫面上 value 的值解碼結果；無法辨識格式時為 null */
+  decoding: ValueDecoding | null
   tags: AttributeTag[]
 }
 

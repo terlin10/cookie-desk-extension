@@ -6,6 +6,7 @@ import { valueMatchRanges, type CompiledSearch, type SearchCriteria } from './se
 import type { FrozenResults } from './session-state'
 import { tagsOf } from './tags'
 import type { UndoRecord } from './undo'
+import { decodeValue } from './value-decoding'
 import { NEW_COOKIE_ID, type CookieView, type Notice, type Scope, type WorkbenchState } from './workbench-types'
 
 /** 組裝對外狀態所需的快照；顯示中的 cookie、刪除全部對象、取代計畫由工作台算好傳入 */
@@ -48,6 +49,7 @@ export function buildReadyState(s: ViewSnapshot): WorkbenchState {
     const withPendingEdit = s.withEdit(cookie, patch)
     const predicted = predictedIdentity(withPendingEdit)
     const changesIdentity = isNew || (!!patch && predicted !== identity)
+    const decoding = decodeValue(withPendingEdit.value, s.now)
     return {
       identity,
       cookie,
@@ -63,7 +65,8 @@ export function buildReadyState(s: ViewSnapshot): WorkbenchState {
       replacesCookie: !isNew && changesIdentity,
       overwritesExisting: changesIdentity && identities.has(predicted),
       error: list.errorOf(identity),
-      tags: tagsOf(withPendingEdit, s.now),
+      decoding,
+      tags: tagsOf(withPendingEdit, s.now, decoding),
     }
   }
 

@@ -1,5 +1,5 @@
 import { computed, readonly, ref } from 'vue'
-import type { Expiry } from '../core/expiry'
+import type { Expiry, RelativeTime } from '../core/expiry'
 import { en, zhTW, type Message, type MessageKey, type Messages } from './messages'
 
 export type Locale = 'zh-TW' | 'en'
@@ -37,8 +37,11 @@ export function useI18n() {
   const formatExpiry = (expiry: Expiry) => {
     if (expiry.state === 'session') return t('tag.session')
     if (expiry.state === 'expired') return t('tag.expired')
-    return relativeFormat.value.format(expiry.value, expiry.unit)
+    return formatRelative(expiry)
   }
+
+  /** 相對時間，value 為負時顯示成過去，例如「1 小時前」 */
+  const formatRelative = (time: RelativeTime) => relativeFormat.value.format(time.value, time.unit)
 
   const formatDateTime = (ms: number) => dateFormat.value.format(ms)
 
@@ -46,5 +49,5 @@ export function useI18n() {
   /** 依語言串接清單，例如「a、b 和 c」／「a, b, & c」 */
   const formatList = (items: string[]) => listFormat.value.format(items)
 
-  return { locale: readonly(locale), t, formatExpiry, formatDateTime, formatList }
+  return { locale: readonly(locale), t, formatExpiry, formatRelative, formatDateTime, formatList }
 }
