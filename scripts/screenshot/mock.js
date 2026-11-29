@@ -7,6 +7,9 @@
 //   jwt        打開 auth_token 的「解碼」分頁（JWT，exp 已過期）
 //   b64        打開 prefs 的「解碼」分頁（Base64→JSON）
 //   none       打開 session_id 的「解碼」分頁（無法解碼）
+//   settings         打開 ⚙ 設定 popover
+//   settings-switch  在設定 popover 裡切到 English 和深色
+//   restricted       目前頁面是 chrome:// 這類無法存取的頁面
 (() => {
   const PARTITION = { topLevelSite: 'https://example.com' }
   const mk = (o) => ({ value: 'v', path: '/', hostOnly: true, httpOnly: false, secure: true, sameSite: 'lax', session: true, storeId: '0', ...o })
@@ -36,10 +39,11 @@
     return c.hostOnly ? host === bareDomain(c) : within(host, bareDomain(c))
   }
   const listeners = []
+  const pageUrl = location.hash === '#restricted' ? 'chrome://extensions/' : 'https://app.example.com/dashboard'
 
   window.chrome = {
     runtime: { id: 'mock', getURL: (p) => p },
-    tabs: { query: async () => [{ id: 1, url: 'https://app.example.com/dashboard' }] },
+    tabs: { query: async () => [{ id: 1, url: pageUrl }] },
     storage: { session: area, sync: area, local: area },
     cookies: {
       getAllCookieStores: async () => [{ id: '0', tabIds: [1] }],
@@ -63,9 +67,9 @@
   const later = (ms, fn) => setTimeout(fn, ms)
   /** 把元素所在的那一列捲到畫面頂端（等畫面更新後再捲） */
   const reveal = (el) => later(50, () => el?.closest('li')?.scrollIntoView({ block: 'start' }))
-  /** 點擊文字完全符合的按鈕，並把它所在的那一列捲進畫面 */
-  const click = (re) => {
-    const b = buttons().find((x) => re.test(x.textContent.trim()))
+  /** 點擊文字完全符合的按鈕（可再用 selector 縮小範圍），並把它所在的那一列捲進畫面 */
+  const click = (re, selector = 'button') => {
+    const b = [...document.querySelectorAll(selector)].find((x) => re.test(x.textContent.trim()))
     b?.click()
     reveal(b)
   }
@@ -89,6 +93,13 @@
     },
     jwt: () => click(/^JWT$/),
     b64: () => click(/^Base64→JSON$/),
+    settings: () => click(/^$/, '[aria-haspopup="dialog"]'),
+    'settings-switch': () => {
+      click(/^$/, '[aria-haspopup="dialog"]')
+      later(100, () => click(/^English$/))
+      later(200, () => click(/^(深色|Dark)$/))
+    },
+    restricted: () => click(/^$/, '[aria-haspopup="dialog"]'),
     none: () => {
       click(/^HttpOnly$/)
       later(100, () => click(/^(解碼|Decoded)$/))

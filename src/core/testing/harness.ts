@@ -10,11 +10,18 @@ export function ready(state: WorkbenchState) {
   return state
 }
 
-/** 建立工作台與假的瀏覽器介面層；傳入同一個 storage 可模擬重新開啟 popup。 */
-export function setup(cookies: Cookie[] = [makeCookie({ name: 'a' })], storage = new FakeSettingsStorage()) {
+/**
+ * 建立工作台與假的瀏覽器介面層；傳入同一個 storage 可模擬重新開啟 popup。
+ * browserLanguage 是瀏覽器的語言（navigator.language），預設 en-US。
+ */
+export function setup(
+  cookies: Cookie[] = [makeCookie({ name: 'a' })],
+  storage = new FakeSettingsStorage(),
+  { browserLanguage = 'en-US' }: { browserLanguage?: string } = {},
+) {
   const store = new FakeCookieStore(cookies)
   const clock = new FixedClock(NOW)
-  const wb = createWorkbench({ cookieStore: store, clock, storage })
+  const wb = createWorkbench({ cookieStore: store, clock, storage, browserLanguage })
   const view = (name: string): CookieView => {
     const v = ready(wb.getState()).cookies.find((c) => c.cookie.name === name)
     if (!v) throw new Error(`清單中沒有 ${name}`)

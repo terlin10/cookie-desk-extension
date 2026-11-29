@@ -20,4 +20,20 @@ done
 if [ "$status" -ne 0 ]; then
   echo '上面的顏色沒有使用 design token：改用 src/assets/main.css 定義的 token。' >&2
 fi
+
+# 深色 token 寫了兩次（跟隨系統、手動選擇），兩段內容必須相同。
+dark_tokens() {
+  /usr/bin/awk -v start="$1" '
+    index($0, start) == 1 || index($0, "  " start) == 1 { on = 1; next }
+    on && /^ *}/ { exit }
+    on { gsub(/^ +/, ""); print }
+  ' src/assets/main.css
+}
+system_dark="$(dark_tokens ":root:not([data-theme='light']) {")"
+manual_dark="$(dark_tokens ":root[data-theme='dark'] {")"
+if [ -z "$system_dark" ] || [ "$system_dark" != "$manual_dark" ]; then
+  echo 'src/assets/main.css 的兩段深色 token（prefers-color-scheme 與 data-theme=dark）內容不一致。' >&2
+  diff <(echo "$system_dark") <(echo "$manual_dark") >&2 || true
+  status=1
+fi
 exit "$status"

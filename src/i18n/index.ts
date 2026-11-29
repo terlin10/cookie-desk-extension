@@ -1,17 +1,17 @@
 import { computed, readonly, ref } from 'vue'
 import type { Expiry, RelativeTime } from '../core/expiry'
+import type { Locale } from '../core/preferences'
 import { en, zhTW, type Message, type MessageKey, type Messages } from './messages'
-
-export type Locale = 'zh-TW' | 'en'
 
 const dictionaries: Record<Locale, Messages> = { 'zh-TW': zhTW, en }
 
-/** `zh-*` 一律顯示正體中文，其他語言顯示英文。 */
-export function resolveLocale(language: string | undefined): Locale {
-  return language?.toLowerCase().startsWith('zh') ? 'zh-TW' : 'en'
-}
+/** 目前的介面語言；由工作台的語言設定決定（見 ui/preferences.ts） */
+const locale = ref<Locale>('en')
 
-const locale = ref<Locale>(resolveLocale(globalThis.navigator?.language))
+/** 切換介面語言；所有文字、相對時間、複數與日期格式立即跟著改變 */
+export function setLocale(next: Locale) {
+  locale.value = next
+}
 
 type Params = Record<string, string | number>
 

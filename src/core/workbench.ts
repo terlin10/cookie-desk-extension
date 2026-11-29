@@ -11,6 +11,7 @@ import { compileSearch, EMPTY_SEARCH, matchesCookie, type CompiledSearch, type S
 import { createSessionState, type FrozenResults } from './session-state'
 import { affectedIdentities, applyUndo, createUndoRecord, type UndoRecord } from './undo'
 import { validateCookie } from './validation'
+import { createPreferences } from './preferences'
 import { buildReadyState } from './view-model'
 import {
   NEW_COOKIE_ID,
@@ -27,6 +28,7 @@ export type { AttributeTag } from './tags'
 export type { JwtTime, ValueDecoding, ValueFormat } from './value-decoding'
 export type { RelativeTime } from './expiry'
 export type { CookiePatch } from './cookie-patch'
+export type { LanguageSetting, Locale, Preferences, ThemeSetting } from './preferences'
 
 /** 搜尋條件組合（字串、各開關、範圍）；改變時排除清單與固定結果都會重設 */
 const searchKeyOf = (criteria: SearchCriteria, scope: Scope) =>
@@ -37,7 +39,8 @@ const DEFAULT_LIFETIME = 30 * 24 * 60 * 60 * 1000
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Cookie 工作台：不依賴 Vue 的狀態與流程核心。模組分工見 docs/agents/core-modules.md。 */
-export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps): Workbench {
+export function createWorkbench({ cookieStore, clock, storage, browserLanguage }: WorkbenchDeps): Workbench {
+  const preferences = createPreferences(storage.sync, browserLanguage)
   const session = createSessionState(storage.session)
   const ownWrites = createOwnWrites(cookieStore)
   const reader = createScopeReader(cookieStore, ownWrites.watchChanges)
@@ -488,6 +491,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       notice = null
       render()
     },
+
+    loadPreferences: () => preferences.load(),
+    getPreferences: () => preferences.get(),
+    subscribePreferences: (listener) => preferences.subscribe(listener),
+    setLanguage: (language) => preferences.setLanguage(language),
+    setTheme: (theme) => preferences.setTheme(theme),
   }
   return api
 }

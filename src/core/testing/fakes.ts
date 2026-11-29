@@ -149,7 +149,14 @@ export class FakeCookieStore implements CookieStore {
 
 class MemoryArea implements StorageArea {
   data = new Map<string, string>()
+  /** 設定後，下一次 get 會丟出這個錯誤 */
+  failNextGet: Error | null = null
   async get<T>(key: string) {
+    if (this.failNextGet) {
+      const err = this.failNextGet
+      this.failNextGet = null
+      throw err
+    }
     const raw = this.data.get(key)
     return raw === undefined ? undefined : (JSON.parse(raw) as T)
   }

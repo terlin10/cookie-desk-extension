@@ -1,6 +1,6 @@
 @import 'tailwindcss';
 
-/* Design token：明暗兩套，色彩一律從這裡取用。ticket 12 會加上手動切換。format 是值解碼的格式 tag，刻意和旗標的強調色區分。 */
+/* Design token：明暗兩套，色彩一律從這裡取用。format 是值解碼的格式 tag，刻意和旗標的強調色區分。 */
 :root {
   color-scheme: light;
   --surface: #ffffff;
@@ -23,8 +23,9 @@
   --backdrop: rgb(0 0 0 / 0.4);
 }
 
+/* 深色：跟隨系統時依 prefers-color-scheme；手動選擇時由 <html data-theme> 決定（見 src/ui/preferences.ts）。兩段內容必須一致。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']) {
     color-scheme: dark;
     --surface: #09090b;
     --surface-muted: #18181b;
@@ -45,6 +46,28 @@
     --on-danger: #1c0a0a;
     --backdrop: rgb(0 0 0 / 0.6);
   }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface: #09090b;
+  --surface-muted: #18181b;
+  --border: #27272a;
+  --text: #f4f4f5;
+  --text-muted: #a1a1aa;
+  --accent: #6e6ee6;
+  --accent-hover: #8080ee;
+  --accent-text: #a5a5f5;
+  --accent-soft: rgb(110 110 230 / 0.15);
+  --on-accent: #ffffff;
+  --highlight: #854d0e;
+  --tag: #27272a;
+  --tag-text: #a1a1aa;
+  --format: rgb(45 212 191 / 0.15);
+  --format-text: #5eead4;
+  --danger: #f87171;
+  --on-danger: #1c0a0a;
+  --backdrop: rgb(0 0 0 / 0.6);
 }
 
 @theme inline {

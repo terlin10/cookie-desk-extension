@@ -11,6 +11,7 @@ import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
 import DeleteAllButton from './components/DeleteAllButton.vue'
 import SearchBar from './components/SearchBar.vue'
+import SettingsMenu from './components/SettingsMenu.vue'
 import ScopeBar from './components/ScopeBar.vue'
 import ReplaceBar from './components/ReplaceBar.vue'
 import IconSearchX from '~icons/lucide/search-x'
@@ -38,6 +39,9 @@ watchEffect(() => {
   <div class="relative flex h-full flex-col">
     <SearchBar v-if="state.status === 'ready'" :search="state.search" :error="state.searchError" />
     <ReplaceBar v-if="state.status === 'ready' && state.search.query" :summary="state.replace" />
+    <div v-if="state.status !== 'ready'" class="flex justify-end px-3 pt-2">
+      <SettingsMenu />
+    </div>
     <ScopeBar
       v-if="state.status === 'ready'"
       class="border-b border-line"

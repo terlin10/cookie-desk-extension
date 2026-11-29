@@ -1,6 +1,7 @@
 import type { Cookie } from './cookie'
 import type { CookiePatch } from './cookie-patch'
 import type { Clock, CookieStore, PageCookieQuery, SettingsStorage } from './ports'
+import type { LanguageSetting, Preferences, ThemeSetting } from './preferences'
 import type { MatchRange, SearchCriteria } from './search'
 import type { AttributeTag } from './tags'
 import type { ValidationRule } from './validation'
@@ -150,10 +151,21 @@ export interface Workbench {
   /** 復原上一個會寫入的操作；復原本身不能再被復原。 */
   undo(): Promise<void>
   dismissNotice(id: number): void
+  /** 從 sync 區讀取語言與主題設定；沒有設定過時是「自動」與「跟隨系統」。 */
+  loadPreferences(): Promise<void>
+  getPreferences(): Preferences
+  /** 訂閱設定變更；回傳取消訂閱的函式。 */
+  subscribePreferences(listener: (preferences: Preferences) => void): () => void
+  /** 切換語言並存進 sync 區；立即生效。 */
+  setLanguage(language: LanguageSetting): Promise<void>
+  /** 切換主題並存進 sync 區；立即生效。 */
+  setTheme(theme: ThemeSetting): Promise<void>
 }
 
 export interface WorkbenchDeps {
   cookieStore: CookieStore
   clock: Clock
   storage: SettingsStorage
+  /** 瀏覽器的語言（navigator.language），語言設定為「自動」時用來決定介面語言 */
+  browserLanguage: string
 }

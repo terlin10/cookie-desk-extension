@@ -3,6 +3,7 @@ import type { Scope } from '../../core/workbench'
 import { useI18n } from '../../i18n'
 import type { MessageKey } from '../../i18n/messages'
 import { useWorkbench } from '../use-workbench'
+import SettingsMenu from './SettingsMenu.vue'
 
 defineProps<{ scope: Scope; domain: string; countText: string }>()
 const { workbench } = useWorkbench()
@@ -35,5 +36,6 @@ const OPTIONS: { scope: Scope; label: MessageKey }[] = [
     </div>
     <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg" :title="domain">{{ domain }}</span>
     <span class="shrink-0 text-[12px] text-fg-muted">{{ countText }}</span>
+    <SettingsMenu />
   </div>
 </template>
