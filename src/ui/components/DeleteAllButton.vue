@@ -16,7 +16,7 @@ const label = computed(() =>
 )
 const title = computed(() => {
   const { count, query, filtering } = props.summary
-  const scope = t('scope.page')
+  const scope = t(props.summary.scope === 'site' ? 'scope.site' : 'scope.page')
   return filtering
     ? t('confirm.deleteMatched.title', { count, query, scope })
     : t('confirm.deleteAll.title', { count, scope })

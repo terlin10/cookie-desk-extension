@@ -14,6 +14,7 @@
     "postinstall": "wxt prepare"
   },
   "dependencies": {
+    "tldts": "7.0.19",
     "vue": "3.5.46"
   },
   "devDependencies": {

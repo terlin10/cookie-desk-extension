@@ -12,8 +12,8 @@ import {
 } from './cookie-patch'
 import { runEach, type EachOutcome, type ItemOutcome } from './each-cookie'
 import { planReplace } from './replace-plan'
-import { pageHost } from './page'
-import type { PageCookieQuery } from './ports'
+import { pageSite, type PageSite } from './page'
+import type { CookieQuery, PageCookieQuery } from './ports'
 import { compileSearch, EMPTY_SEARCH, matchesCookie, valueMatchRanges, type CompiledSearch, type SearchCriteria } from './search'
 import { createSessionState, type FrozenResults } from './session-state'
 import { tagsOf } from './tags'
@@ -54,8 +54,11 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
   /** 只有清單載入完成後，才由內部資料產生 ready 狀態；載入中或錯誤時不覆蓋。 */
   let loaded = false
   let host = ''
+  let page: PageSite | null = null
   let lastQuery: PageCookieQuery | null = null
-  const scope: Scope = 'page'
+  let scope: Scope = 'page'
+  /** 每次讀取遞增；較晚開始的讀取完成後，較早的結果不再套用 */
+  let fetchSeq = 0
   let cookies: Cookie[] = []
   /** 還沒儲存的新 cookie */
   let newCookie: Cookie | null = null
@@ -78,6 +81,20 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     listeners.forEach((l) => l(state))
   }
 
+  /** 依目前範圍讀取 cookie；被較新的讀取取代時回傳 null。 */
+  const fetchCookies = async (): Promise<Cookie[] | null> => {
+    if (!lastQuery || !page) return null
+    const seq = ++fetchSeq
+    // 一併查詢目前頂層網站分區內的 Partitioned cookie
+    const common = { ...(lastQuery.storeId ? { storeId: lastQuery.storeId } : {}), partitionKey: { topLevelSite: page.topLevelSite } }
+    const query: CookieQuery = scope === 'site' ? { domain: page.site, ...common } : { url: lastQuery.url, ...common }
+    const result = await cookieStore.getAll(query)
+    return seq === fetchSeq ? result : null
+  }
+
+  /** 套用未儲存修改；Partitioned 的 partitionKey 依目前頂層網站產生 */
+  const withEdit = (cookie: Cookie, patch: CookiePatch | undefined) => applyPatch(cookie, patch, page?.topLevelSite ?? '')
+
   const find = (identity: string) => cookies.find((c) => cookieIdentity(c) === identity)
   const currentUndo = () => (undoRecord?.host === host ? undoRecord : null)
 
@@ -85,7 +102,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
 
   /** 瀏覽器裡的值或畫面上的值（含未儲存修改）任一符合搜尋條件就顯示 */
   const matchesSearch = (compiled: CompiledSearch, cookie: Cookie) =>
-    matchesCookie(compiled, cookie) || matchesCookie(compiled, applyPatch(cookie, pending.get(cookieIdentity(cookie))))
+    matchesCookie(compiled, cookie) || matchesCookie(compiled, withEdit(cookie, pending.get(cookieIdentity(cookie))))
 
   const activeFrozen = () => (frozen?.host === host && frozen.searchKey === searchKeyOf(search, scope) ? frozen : null)
 
@@ -122,7 +139,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     const toView = (cookie: Cookie, isNew: boolean): CookieView => {
       const identity = isNew ? NEW_COOKIE_ID : cookieIdentity(cookie)
       const patch = isNew ? undefined : pending.get(identity)
-      const withPendingEdit = applyPatch(cookie, patch)
+      const withPendingEdit = withEdit(cookie, patch)
       const predicted = predictedIdentity(withPendingEdit)
       const changesIdentity = isNew || (!!patch && predicted !== identity)
       return {
@@ -155,6 +172,8 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
     set({
       status: 'ready',
       host,
+      site: page?.site ?? host,
+      scope,
       cookies: views,
       savedCount: cookies.length,
       matchedCount,
@@ -255,14 +274,17 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
 
     async load(query) {
       loaded = false
-      const pageHostname = pageHost(query.url)
-      if (!pageHostname) return set({ status: 'restricted' })
+      const site = pageSite(query.url)
+      if (!site) return set({ status: 'restricted' })
       set({ status: 'loading' })
+      page = site
+      lastQuery = query
+      scope = 'page'
       try {
-        const [fromBrowser, restored] = await Promise.all([cookieStore.getAll(query), session.load(pageHostname)])
+        const [fromBrowser, restored] = await Promise.all([fetchCookies(), session.load(site.host)])
+        if (!fromBrowser) return
         cookies = fromBrowser
-        host = pageHostname
-        lastQuery = query
+        host = site.host
         undoRecord = restored.undo
         newCookie = restored.newCookie
         frozen = restored.frozen
@@ -283,11 +305,29 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       }
     },
 
+    async setScope(next) {
+      if (!loaded || next === scope) return
+      scope = next
+      // 範圍是搜尋條件組合的一部分：排除清單與固定結果重設
+      excluded.clear()
+      if (frozen) void setFrozen(null)
+      render()
+      try {
+        const fromBrowser = await fetchCookies()
+        if (!fromBrowser) return
+        cookies = fromBrowser
+        render()
+      } catch (e) {
+        loaded = false
+        set({ status: 'error', message: errorMessage(e) })
+      }
+    },
+
     async edit(identity, patch) {
       if (identity === NEW_COOKIE_ID) {
         if (!newCookie) return
         errors.delete(NEW_COOKIE_ID)
-        newCookie = { ...newCookie, ...normalizePatch(patch) }
+        newCookie = withEdit(newCookie, normalizePatch(patch))
         render()
         return void (await session.saveNewCookie(host, newCookie))
       }
@@ -304,7 +344,7 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       // 新 cookie 沒有原本的 cookie；既有 cookie 以未儲存修改套在原本的值上
       const base = isNew ? null : (find(identity) ?? null)
       const patch = pending.get(identity)
-      const submitted = isNew ? newCookie : base && patch ? applyPatch(base, patch) : null
+      const submitted = isNew ? newCookie : base && patch ? withEdit(base, patch) : null
       if (!submitted || busy.has(identity)) return
       const rule = validateCookie(submitted, base)
       if (rule) {
@@ -447,13 +487,12 @@ export function createWorkbench({ cookieStore, clock, storage }: WorkbenchDeps):
       }
       if (isReplace && frozen) await setFrozen(null)
       await session.savePending(pending)
-      if (lastQuery) {
-        try {
-          cookies = await cookieStore.getAll(lastQuery)
-        } catch (e) {
-          loaded = false
-          return set({ status: 'error', message: errorMessage(e) })
-        }
+      try {
+        const fromBrowser = await fetchCookies()
+        if (fromBrowser) cookies = fromBrowser
+      } catch (e) {
+        loaded = false
+        return set({ status: 'error', message: errorMessage(e) })
       }
       notice = failed
         ? { id: ++noticeSeq, kind: 'undoFailed', label: record.label, failed, total, undoable: false }

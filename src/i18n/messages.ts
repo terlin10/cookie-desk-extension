@@ -3,8 +3,8 @@ export type PluralMessage = Partial<Record<Intl.LDMLPluralRule, string>> & { oth
 export type Message = string | PluralMessage
 
 export const zhTW = {
-  'header.count': '{count} 筆 cookie',
-  'header.matched': '{matched} / {count} 筆 cookie',
+  'scope.count': '{count} 筆 cookie',
+  'scope.matched': '{matched} / {count} 筆 cookie',
   'search.label': '搜尋 cookie',
   'search.placeholderName': '搜尋 name…',
   'search.placeholderMore': '搜尋 name、value 或 domain…',
@@ -41,7 +41,6 @@ export const zhTW = {
   'attr.flags': '旗標',
   'attr.size': 'Size',
   'attr.sizeValue': '{bytes} B（唯讀）',
-  'attr.partitionedHint': 'Partitioned 之後的版本才能修改',
   'attr.tab': '屬性',
   'attr.httpOnly': 'HttpOnly',
   'attr.secure': 'Secure',
@@ -79,6 +78,10 @@ export const zhTW = {
   'action.cancel': '取消',
   'action.replace': '取代並儲存',
   'scope.page': '目前頁面',
+  'scope.site': '整個網站',
+  'scope.label': '範圍',
+  'scope.option.page': '目前頁面',
+  'scope.option.site': '整個網站',
   'confirm.deleteAll.title': '刪除{scope}的全部 {count} 筆 cookie？',
   'confirm.deleteMatched.title': '刪除{scope}中 {count} 筆符合「{query}」的 cookie？',
   'confirm.deleteAll.pendingWarning': '其中 {pending} 筆有未儲存的修改，會一併捨棄。',
@@ -105,8 +108,8 @@ export type MessageKey = keyof typeof zhTW
 export type Messages = Record<MessageKey, Message>
 
 export const en: Messages = {
-  'header.count': { one: '{count} cookie', other: '{count} cookies' },
-  'header.matched': { one: '{matched} of {count} cookie', other: '{matched} of {count} cookies' },
+  'scope.count': { one: '{count} cookie', other: '{count} cookies' },
+  'scope.matched': { one: '{matched} of {count} cookie', other: '{matched} of {count} cookies' },
   'search.label': 'Search cookies',
   'search.placeholderName': 'Search names…',
   'search.placeholderMore': 'Search names, values or domains…',
@@ -143,7 +146,6 @@ export const en: Messages = {
   'attr.flags': 'Flags',
   'attr.size': 'Size',
   'attr.sizeValue': '{bytes} B (read-only)',
-  'attr.partitionedHint': 'Editing Partitioned will be supported in a later version',
   'attr.tab': 'Attributes',
   'attr.httpOnly': 'HttpOnly',
   'attr.secure': 'Secure',
@@ -181,6 +183,10 @@ export const en: Messages = {
   'action.cancel': 'Cancel',
   'action.replace': 'Replace & save',
   'scope.page': 'this page',
+  'scope.site': 'the whole site',
+  'scope.label': 'Scope',
+  'scope.option.page': 'This page',
+  'scope.option.site': 'Whole site',
   'confirm.deleteAll.title': { one: 'Delete the {count} cookie on {scope}?', other: 'Delete all {count} cookies on {scope}?' },
   'confirm.deleteMatched.title': {
     one: 'Delete {count} cookie matching “{query}” on {scope}?',

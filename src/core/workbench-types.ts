@@ -8,8 +8,8 @@ import type { ValidationRule } from './validation'
 /** 還沒儲存的新 cookie 在清單上的 identity。 */
 export const NEW_COOKIE_ID = 'new'
 
-/** 範圍：目前頁面（ticket 02 會加入整個網站） */
-export type Scope = 'page'
+/** 範圍：目前頁面或整個網站 */
+export type Scope = 'page' | 'site'
 
 export interface CookieView {
   identity: string
@@ -49,9 +49,12 @@ export type WorkbenchState =
   | {
       status: 'ready'
       host: string
+      /** 目前分頁的 eTLD+1；整個網站範圍列出它底下所有子網域的 cookie */
+      site: string
+      scope: Scope
       cookies: CookieView[]
       notice: Notice | null
-      /** 瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
+      /** 範圍內、瀏覽器裡的 cookie 數量（不含還沒儲存的新 cookie） */
       savedCount: number
       /** 符合搜尋條件的 cookie 數量（不含還沒儲存的新 cookie） */
       matchedCount: number
@@ -109,6 +112,8 @@ export interface Workbench {
   getState(): WorkbenchState
   subscribe(listener: (state: WorkbenchState) => void): () => void
   load(query: PageCookieQuery): Promise<void>
+  /** 切換範圍並重新讀取 cookie；排除清單與固定結果會重設。 */
+  setScope(scope: Scope): Promise<void>
   /** 修改欄位；改回原值的欄位不算未儲存修改，value 中的換行會被移除。 */
   edit(identity: string, patch: CookiePatch): Promise<void>
   /** 把未儲存修改寫回瀏覽器。 */

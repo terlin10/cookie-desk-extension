@@ -11,6 +11,7 @@ import EmptyState from './components/EmptyState.vue'
 import NoticeSnackbar from './components/NoticeSnackbar.vue'
 import DeleteAllButton from './components/DeleteAllButton.vue'
 import SearchBar from './components/SearchBar.vue'
+import ScopeBar from './components/ScopeBar.vue'
 import ReplaceBar from './components/ReplaceBar.vue'
 import IconSearchX from '~icons/lucide/search-x'
 import UndoButton from './components/UndoButton.vue'
@@ -21,10 +22,10 @@ const { t, locale } = useI18n()
 const { undoLabel } = useOperationLabels()
 const countText = computed(() => {
   const s = state.value
-  if (s.status !== 'ready') return t('header.count', { count: 0 })
+  if (s.status !== 'ready') return t('scope.count', { count: 0 })
   return s.filtering
-    ? t('header.matched', { matched: s.matchedCount, count: s.savedCount })
-    : t('header.count', { count: s.savedCount })
+    ? t('scope.matched', { matched: s.matchedCount, count: s.savedCount })
+    : t('scope.count', { count: s.savedCount })
 })
 
 watchEffect(() => {
@@ -35,12 +36,16 @@ watchEffect(() => {
 
 <template>
   <div class="relative flex h-full flex-col">
-    <header v-if="state.status === 'ready'" class="flex items-center gap-2 border-b border-line px-3 py-2.5">
-      <span class="min-w-0 flex-1 truncate font-mono text-[12px] text-fg">{{ state.host }}</span>
-      <span class="shrink-0 text-[12px] text-fg-muted">{{ countText }}</span>
-    </header>
     <SearchBar v-if="state.status === 'ready'" :search="state.search" :error="state.searchError" />
     <ReplaceBar v-if="state.status === 'ready' && state.search.query" :summary="state.replace" />
+    <ScopeBar
+      v-if="state.status === 'ready'"
+      class="border-b border-line"
+      :scope="state.scope"
+      :host="state.host"
+      :site="state.site"
+      :count-text="countText"
+    />
     <div
       v-if="state.status === 'ready' && state.showUndoBanner && state.undo"
       class="mx-3 mt-2 flex items-center gap-2 rounded-md bg-accent-soft px-3 py-1.5 text-[12px]"

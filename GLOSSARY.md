@@ -29,7 +29,7 @@ _避免_: 草稿、dirty state
 _避免_: 目前分頁、this tab
 
 **整個網站（Whole site）**:
-目前分頁所屬 eTLD+1 底下，所有子網域的 cookie 集合。
+目前分頁所屬 eTLD+1 底下，所有子網域的 cookie 集合。eTLD+1 依 Public Suffix List 判斷，包含 `github.io` 這類私有後綴（和 Chrome 的 site 定義一致）；IP 與 `localhost` 沒有 eTLD+1，以 hostname 本身為準。
 _避免_: 整個網域、all domains
 
 **範圍（Scope）**:

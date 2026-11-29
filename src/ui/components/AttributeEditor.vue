@@ -31,6 +31,7 @@ const FLAGS = [
   { field: 'httpOnly', label: 'attr.httpOnly' },
   { field: 'secure', label: 'attr.secure' },
   { field: 'hostOnly', label: 'attr.hostOnly' },
+  { field: 'partitioned', label: 'attr.partitioned' },
 ] as const satisfies readonly { field: keyof CookiePatch; label: MessageKey }[]
 
 const input =
@@ -101,9 +102,6 @@ const input =
           :checked="c[f.field]"
           @change="emit('edit', { [f.field]: ($event.target as HTMLInputElement).checked })"
         />{{ t(f.label) }}
-      </label>
-      <label class="flex items-center gap-1.5 text-fg-muted" :title="t('attr.partitionedHint')">
-        <input type="checkbox" class="accent-accent" :checked="c.partitioned" disabled />{{ t('attr.partitioned') }}
       </label>
     </div>
 

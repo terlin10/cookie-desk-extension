@@ -57,9 +57,17 @@ export function fromChromeCookie(c: Browser.cookies.Cookie): Cookie {
 
 /** `chrome.cookies` 的正式實作。 */
 export const chromeCookieStore: CookieStore = {
-  async getAll({ url, storeId }) {
-    const cookies = await browser.cookies.getAll({ url, ...(storeId ? { storeId } : {}) })
-    return cookies.map(fromChromeCookie)
+  async getAll({ partitionKey, ...query }) {
+    // 是否在帶 partitionKey 時一併回傳非 Partitioned 的 cookie，各版本行為不一；分開查詢再依 Cookie 身分合併
+    const [unpartitioned, partitioned] = await Promise.all([
+      browser.cookies.getAll(query),
+      partitionKey ? browser.cookies.getAll({ ...query, partitionKey: { topLevelSite: partitionKey.topLevelSite } }) : [],
+    ])
+    const byIdentity = new Map<string, Cookie>()
+    for (const c of [...unpartitioned, ...partitioned.filter((p) => p.partitionKey)].map(fromChromeCookie)) {
+      byIdentity.set(cookieIdentity(c), c)
+    }
+    return [...byIdentity.values()]
   },
   async set(cookie) {
     try {

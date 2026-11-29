@@ -1,5 +1,5 @@
-import { cookieIdentity, storedDomain, type Cookie } from '../cookie'
-import type { Clock, CookieStore, PageCookieQuery, RemoveResult, SettingsStorage, StorageArea, WriteResult } from '../ports'
+import { cookieIdentity, storedDomain, type Cookie, type PartitionKey } from '../cookie'
+import type { Clock, CookieStore, CookieQuery, RemoveResult, SettingsStorage, StorageArea, WriteResult } from '../ports'
 
 export const DEFAULT_STORE_ID = '0'
 
@@ -31,7 +31,21 @@ function pathMatches(path: string, cookiePath: string): boolean {
   return cookiePath.endsWith('/') || path[cookiePath.length] === '/'
 }
 
-/** 記憶體版 CookieStore：依 RFC 6265 的 domain／path／secure 規則模擬「該 URL 會送出的 cookie」。 */
+/** 目前頁面：依 RFC 6265 的 domain／path／secure 規則，該 URL 會送出的 cookie。 */
+const sentTo = (u: URL) => (c: Cookie) =>
+  domainMatches(u.hostname, c) && pathMatches(u.pathname, c.path) && (!c.secure || u.protocol === 'https:')
+
+/** 整個網站：domain 等於該網域或是它的子網域（和 chrome.cookies.getAll 的 domain 條件相同）。 */
+const underDomain = (domain: string) => (c: Cookie) => {
+  const d = c.domain.replace(/^\./, '')
+  return d === domain || d.endsWith(`.${domain}`)
+}
+
+/** 和 Chrome 一樣：沒有指定分區時只回傳非 Partitioned 的 cookie；指定時再加上該分區內的。 */
+const inPartition = (c: Cookie, key: PartitionKey | undefined) =>
+  !c.partitionKey || c.partitionKey.topLevelSite === key?.topLevelSite
+
+/** 記憶體版 CookieStore：依範圍與分區模擬 `chrome.cookies.getAll`。 */
 export class FakeCookieStore implements CookieStore {
   cookies: Cookie[]
   failNextGetAll: Error | null = null
@@ -46,22 +60,17 @@ export class FakeCookieStore implements CookieStore {
     this.cookies = cookies
   }
 
-  async getAll({ url, storeId = DEFAULT_STORE_ID }: PageCookieQuery): Promise<Cookie[]> {
+  async getAll(query: CookieQuery): Promise<Cookie[]> {
     this.getAllCalls++
     if (this.failNextGetAll) {
       const err = this.failNextGetAll
       this.failNextGetAll = null
       throw err
     }
-    const u = new URL(url)
+    const storeId = query.storeId ?? DEFAULT_STORE_ID
+    const inScope = 'url' in query ? sentTo(new URL(query.url)) : underDomain(query.domain)
     return this.cookies
-      .filter(
-        (c) =>
-          c.storeId === storeId &&
-          domainMatches(u.hostname, c) &&
-          pathMatches(u.pathname, c.path) &&
-          (!c.secure || u.protocol === 'https:'),
-      )
+      .filter((c) => c.storeId === storeId && inPartition(c, query.partitionKey) && inScope(c))
       .map((c) => ({ ...c }))
   }
 
